@@ -54,21 +54,28 @@ export default function DataTable({ config, extra = [] }) {
       key: 'read',
       icon: <EyeOutlined />,
     },
-    {
-      label: translate('Edit'),
-      key: 'edit',
-      icon: <EditOutlined />,
-    },
+    ...(!config.disableEdit
+      ? [
+          {
+            label: translate('Edit'),
+            key: 'edit',
+            icon: <EditOutlined />,
+          },
+        ]
+      : []),
     ...extra,
-    {
-      type: 'divider',
-    },
-
-    {
-      label: translate('Delete'),
-      key: 'delete',
-      icon: <DeleteOutlined />,
-    },
+    ...(!config.disableDelete
+      ? [
+          {
+            type: 'divider',
+          },
+          {
+            label: translate('Delete'),
+            key: 'delete',
+            icon: <DeleteOutlined />,
+          },
+        ]
+      : []),
   ];
 
   const handleRead = (record) => {

@@ -732,12 +732,12 @@ router.get('/sirkulasi/dokumen/:id', async (req, res) => {
       ? 'BERITA ACARA SERAH TERIMA MUTASI ASET TIK'
       : isSelesai
         ? 'BERITA ACARA SERAH TERIMA PENGEMBALIAN ASET TIK'
-        : 'SURAT PERINTAH KERJA (SPK) PEMINJAMAN ASET TIK';
+        : 'BERITA ACARA SERAH TERIMA PINJAM PAKAI ASET TIK';
     const docShort = isMutasi
       ? 'Berita Acara Serah Terima Mutasi Aset TIK'
       : isSelesai
         ? 'Berita Acara Serah Terima Pengembalian Aset TIK'
-        : 'Surat Perintah Kerja (SPK) Peminjaman Aset TIK';
+        : 'Berita Acara Serah Terima Pinjam Pakai Aset TIK';
 
     const refDate = isSelesai && r.tgl_kembali_aktual ? new Date(r.tgl_kembali_aktual) : new Date(r.tgl_pinjam || Date.now());
     const hariArr = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -914,6 +914,215 @@ router.get('/sirkulasi/dokumen/:id', async (req, res) => {
   }
 });
 
+router.get('/pemeliharaan/dokumen/:id', async (req, res) => {
+  try {
+    const pool = await getPool();
+    const id = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT p.*, a.nama_perangkat, a.merk_tipe, u.nama AS nama_petugas
+       FROM pemeliharaan_aset p
+       LEFT JOIN aset_tik a ON p.kode_bmn = a.kode_bmn AND a.removed = 0
+       LEFT JOIN users u ON p.id_petugas = u.id_user
+       WHERE p.id_servis = ? AND p.removed = 0
+       GROUP BY p.id_servis LIMIT 1`,
+      [id]
+    );
+    if (!rows.length) {
+      return res.status(404).send('Data pemeliharaan tidak ditemukan.');
+    }
+    const r = rows[0];
+    const esc = (s) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const isEksternal = Boolean(r.vendor && String(r.vendor).trim() && String(r.vendor).trim() !== '-');
+    const isSelesai = r.status_verifikasi === 'Selesai' || r.status_qc === 'Lolos QC';
+    const isBastEksternal = isEksternal && isSelesai;
+    const docTitle = isBastEksternal
+      ? 'BERITA ACARA SERAH TERIMA SELESAI PEMELIHARAAN ASET TIK'
+      : isEksternal
+        ? 'SURAT PERINTAH KERJA (SPK) PEMELIHARAAN ASET TIK'
+        : 'BERITA ACARA PEMERIKSAAN TEKNIS & QUALITY CONTROL (QC)';
+    const docShort = isBastEksternal
+      ? 'Berita Acara Serah Terima Selesai Pemeliharaan Aset TIK'
+      : isEksternal
+        ? 'Surat Perintah Kerja (SPK) Pemeliharaan Aset TIK'
+        : 'Berita Acara Pemeriksaan Teknis & Quality Control (QC)';
+
+    const refDate = new Date(r.tgl_selesai || r.tgl_lapor || Date.now());
+    const hariArr = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const bulanArr = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const hariStr = hariArr[refDate.getDay()];
+    const tglKata = numberToWordsId(refDate.getDate());
+    const bulanStr = bulanArr[refDate.getMonth()];
+    const tahunKata = numberToWordsId(refDate.getFullYear());
+    const laporDate = r.tgl_lapor || r.created_at;
+    const tglLaporStr = laporDate ? new Date(laporDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+
+    const rawInstansi = req.query.instansi === 'KEPOLISIAN DAERAH D.I. YOGYAKARTA' ? '' : req.query.instansi;
+    const kopInstansi = esc(rawInstansi || 'DAERAH ISTIMEWA YOGYAKARTA');
+    const kopSatker = esc(req.query.satker || 'BIDANG TEKNOLOGI INFORMASI DAN KOMUNIKASI (BID TIK)');
+    const kopAlamat = esc(req.query.alamat || 'Jl. Ringroad Utara, Condongcatur, Depok, Sleman, D.I. Yogyakarta 55283');
+    const p1Nama = esc(req.query.nama || 'Subbagrenmin / Pejabat Berwenang');
+    const p1Pangkat = esc(req.query.pangkat || '-');
+    const p1Nrp = esc(req.query.nrp || '-');
+    const p1Jabatan = esc(req.query.jabatan || 'Kepala Bidang TIK Polda D.I. Yogyakarta');
+
+    const p2Nama = isEksternal ? esc(r.vendor) : esc(r.nama_petugas || 'Teknisi Subbidtekkom / Subbidtekinfo');
+    const p2Jabatan = isEksternal ? 'Vendor Pelaksana Pemeliharaan' : 'Operator / Teknisi Internal BID TIK';
+
+    const loadLogo = (filename) => {
+      try {
+        const p = require('path').join(__dirname, '../../../frontend/public', filename);
+        const buf = require('fs').readFileSync(p);
+        return `data:image/png;base64,${buf.toString('base64')}`;
+      } catch {
+        return '';
+      }
+    };
+    const logoPolda = loadLogo('Lambang_Polda_DIY.png');
+    const logoTik = loadLogo('TIK_POLRI.png');
+    const nomorSurat = esc(
+      isBastEksternal
+        ? `BAST/${r.no_tiket || r.no_spk || '-'}`
+        : isEksternal
+          ? r.no_spk || r.no_tiket || '-'
+          : r.no_tiket || '-'
+    );
+    const biayaFmt = `Rp ${Number(r.total_biaya || 0).toLocaleString('id-ID')}`;
+
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>${docTitle} - ${nomorSurat}</title>
+<style>
+  @page { size: A4 portrait; margin: 16mm 18mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12px; line-height: 1.55; margin: 0; padding: 20px 28px; }
+  .kop { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px double #111; padding-bottom: 10px; margin-bottom: 18px; }
+  .kop img { width: 58px; height: 58px; object-fit: contain; }
+  .kop-text { text-align: center; flex: 1; padding: 0 12px; }
+  .kop-text .inst { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kop-text .sat { font-size: 13.5px; font-weight: 700; text-transform: uppercase; margin-top: 1px; }
+  .kop-text .alm { font-size: 10.5px; color: #333; margin-top: 3px; }
+  .judul { text-align: center; margin: 14px 0 18px; }
+  .judul h2 { margin: 0; font-size: 13.5px; text-decoration: underline; letter-spacing: 0.4px; }
+  .judul .no { font-size: 12px; margin-top: 3px; }
+  table.meta { width: 100%; border-collapse: collapse; margin: 6px 0 10px 18px; }
+  table.meta td { padding: 2px 4px; vertical-align: top; }
+  table.meta td.lbl { width: 160px; }
+  table.meta td.sep { width: 14px; }
+  p { text-align: justify; margin: 8px 0; }
+  ol.isi { padding-left: 20px; margin: 8px 0; }
+  ol.isi li { margin-bottom: 8px; }
+  .ttd-grid { display: flex; justify-content: space-between; margin-top: 34px; page-break-inside: avoid; }
+  .ttd-col { width: 44%; text-align: center; }
+  .ttd-space { height: 64px; }
+  .ttd-name { display: inline-block; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 3px; font-weight: 700; }
+  .print-btn { position: fixed; top: 12px; right: 16px; background: #0f766e; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  @media print { .print-btn { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">Cetak / Unduh PDF</button>
+  <div class="kop">
+    ${logoPolda ? `<img src="${logoPolda}" alt="Polda DIY" />` : '<div style="width:58px"></div>'}
+    <div class="kop-text">
+      <div class="inst">KEPOLISIAN NEGARA REPUBLIK INDONESIA</div>
+      <div class="inst">${kopInstansi}</div>
+      <div class="sat">${kopSatker}</div>
+      <div class="alm">${kopAlamat}</div>
+    </div>
+    ${logoTik ? `<img src="${logoTik}" alt="TIK Polri" />` : '<div style="width:58px"></div>'}
+  </div>
+
+  <div class="judul">
+    <h2>${docTitle}</h2>
+    <div class="no">Nomor : ${nomorSurat}</div>
+  </div>
+
+  <p style="text-indent:28px;">
+    Pada hari ini <strong>${hariStr}</strong> tanggal <strong>${tglKata}</strong> Bulan <strong>${bulanStr}</strong> Tahun <strong>${tahunKata}</strong>, yang bertanda tangan di bawah ini masing-masing :
+  </p>
+
+  <table class="meta">
+    <tr><td class="lbl">Nama</td><td class="sep">:</td><td><strong>${p1Nama}</strong></td></tr>
+    <tr><td class="lbl">Pangkat / NRP</td><td class="sep">:</td><td>${p1Pangkat}${p1Nrp && p1Nrp !== '-' ? ` / ${p1Nrp}` : ''}</td></tr>
+    <tr><td class="lbl">Jabatan</td><td class="sep">:</td><td>${p1Jabatan}</td></tr>
+  </table>
+  <p style="margin-top:2px;">Selanjutnya disebut sebagai <strong>PIHAK KESATU</strong></p>
+
+  <table class="meta">
+    <tr><td class="lbl">Nama / Pihak</td><td class="sep">:</td><td><strong>${p2Nama}</strong></td></tr>
+    <tr><td class="lbl">Peran / Jabatan</td><td class="sep">:</td><td>${p2Jabatan}</td></tr>
+  </table>
+  <p style="margin-top:2px;">Selanjutnya disebut sebagai <strong>PIHAK KEDUA</strong></p>
+
+  <p style="text-indent:28px;">
+    ${isBastEksternal
+      ? `Berdasarkan Surat Perintah Kerja (SPK) Nomor : <strong>${esc(r.no_spk || '-')}</strong> dan Tiket Kerusakan Nomor : <strong>${esc(r.no_tiket || '-')}</strong> tanggal <strong>${tglLaporStr}</strong>, dengan ini telah melaksanakan serah terima hasil pekerjaan pemeliharaan perangkat TIK yang telah selesai dan dinyatakan <strong>${esc(r.status_qc || 'Lolos QC')}</strong> sebagai berikut :`
+      : isEksternal
+        ? `Berdasarkan Tiket Kerusakan Nomor : <strong>${esc(r.no_tiket || '-')}</strong> tanggal <strong>${tglLaporStr}</strong>, dengan ini <strong>PIHAK KESATU</strong> memerintahkan kepada <strong>PIHAK KEDUA</strong> untuk melaksanakan pekerjaan pemeliharaan/perbaikan perangkat TIK dengan rincian dan ketentuan sebagai berikut :`
+        : `Berdasarkan Tiket Kerusakan Nomor : <strong>${esc(r.no_tiket || '-')}</strong> tanggal <strong>${tglLaporStr}</strong>, telah dilaksanakan pemeriksaan teknis, perbaikan ringan mandiri, serta uji kelayakan teknis (<em>Quality Control</em> / QC) pada perangkat TIK dengan rincian sebagai berikut :`}
+  </p>
+
+  <ol class="isi">
+    <li>
+      <strong>Rincian Perangkat dan Pekerjaan :</strong>
+      <table class="meta" style="margin-left:0;">
+        <tr><td class="lbl">No. Tiket Servis</td><td class="sep">:</td><td>${esc(r.no_tiket || '-')}</td></tr>
+        <tr><td class="lbl">Kode BMN</td><td class="sep">:</td><td>${esc(r.kode_bmn || '-')}</td></tr>
+        <tr><td class="lbl">Nama Perangkat</td><td class="sep">:</td><td>${esc(r.nama_perangkat || '-')}</td></tr>
+        <tr><td class="lbl">Merk / Tipe</td><td class="sep">:</td><td>${esc(r.merk_tipe || '-')}</td></tr>
+        <tr><td class="lbl">Diagnosis Kerusakan</td><td class="sep">:</td><td>${esc(r.jenis_kerusakan || '-')}</td></tr>
+        <tr><td class="lbl">Hasil Uji QC</td><td class="sep">:</td><td><strong>${esc(r.status_qc || '-')}</strong></td></tr>
+        <tr><td class="lbl">Status Verifikasi</td><td class="sep">:</td><td>${esc(r.status_verifikasi || '-')}</td></tr>
+        ${isEksternal ? `<tr><td class="lbl">Total Biaya Servis</td><td class="sep">:</td><td><strong>${biayaFmt}</strong></td></tr>` : ''}
+      </table>
+    </li>
+    ${isBastEksternal
+      ? `<li><strong>Serah Terima Hasil Pekerjaan:</strong> <strong>PIHAK KEDUA</strong> telah menyerahkan kembali perangkat TIK yang telah selesai diperbaiki beserta seluruh kelengkapannya kepada <strong>PIHAK KESATU</strong>, dan <strong>PIHAK KESATU</strong> telah memeriksa serta menerima hasil pekerjaan tersebut dalam keadaan lengkap, baik, dan berfungsi normal sesuai spesifikasi teknis.</li>
+    <li><strong>Verifikasi Uji Kelayakan Teknis (QC) dan Realisasi Biaya:</strong> Berdasarkan hasil Uji Kelayakan Teknis (QC) oleh tim teknis BID TIK Polda D.I. Yogyakarta, perangkat dinyatakan <strong>${esc(r.status_qc || 'Lolos QC')}</strong> dan siap dipergunakan kembali untuk kepentingan dinas. Nilai realisasi biaya faktur sebesar <strong>${biayaFmt}</strong> tercatat secara sah sebagai bukti pertanggungjawaban administrasi pemeliharaan BMN pada sistem SIM-ASET BID TIK Polda D.I. Yogyakarta.</li>`
+      : isEksternal
+        ? `<li><strong>Lingkup Pekerjaan dan Standar Mutu:</strong> <strong>PIHAK KEDUA</strong> wajib melaksanakan perbaikan serta penggantian suku cadang sesuai diagnosis teknis dengan menggunakan komponen yang layak pakai, standar mutu yang baik, serta menjaga keamanan dan kerahasiaan perangkat maupun data dinas.</li>
+    <li><strong>Uji Kelayakan Teknis (QC) dan Realisasi Biaya:</strong> Penyelesaian pekerjaan dinyatakan sah apabila perangkat telah lolos Uji Kelayakan Teknis (QC) oleh tim teknis BID TIK Polda D.I. Yogyakarta. Pembayaran realisasi biaya faktur sebesar <strong>${biayaFmt}</strong> dilaksanakan sesuai ketentuan administrasi keuangan dan pengelolaan BMN yang berlaku.</li>`
+        : `<li><strong>Pelaksanaan Perbaikan Mandiri:</strong> <strong>PIHAK KEDUA</strong> telah melakukan diagnosis kerusakan dan tindakan perbaikan ringan secara mandiri tanpa melibatkan vendor eksternal maupun penerbitan SPK vendor.</li>
+    <li><strong>Pernyataan Uji Kelayakan Teknis (QC):</strong> Berdasarkan hasil pemeriksaan fisik dan fungsional, perangkat dinyatakan berstatus <strong>${esc(r.status_qc || '-')}</strong> dan dicatat secara sah pada Sistem Informasi Manajemen Aset (SIM-ASET) BID TIK Polda D.I. Yogyakarta sebagai bahan pengawasan dan evaluasi pemeliharaan aset.</li>`}
+  </ol>
+
+  <p style="text-indent:28px;">
+    Demikian ${docShort} ini dibuat dengan sebenar-benarnya dalam rangkap sebagaimana mestinya untuk dilaksanakan dengan penuh rasa tanggung jawab serta dipergunakan sebagai bukti sah tertib administrasi pemeliharaan Barang Milik Negara (BMN) di lingkungan BID TIK Polda D.I. Yogyakarta.
+  </p>
+
+  <div class="ttd-grid">
+    <div class="ttd-col">
+      <div><strong>PIHAK KEDUA</strong></div>
+      <div>${p2Jabatan}</div>
+      <div class="ttd-space"></div>
+      <div><span class="ttd-name">${p2Nama}</span></div>
+    </div>
+    <div class="ttd-col">
+      <div><strong>PIHAK KESATU</strong></div>
+      <div>${p1Jabatan}</div>
+      <div class="ttd-space"></div>
+      <div><span class="ttd-name">${p1Nama}</span></div>
+      ${p1Pangkat !== '-' ? `<div style="font-size:11px;">${p1Pangkat}</div>` : ''}
+      ${p1Nrp !== '-' ? `<div style="font-size:11px;">NRP ${p1Nrp}</div>` : ''}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err) {
+    return res.status(500).send(err.message || 'Gagal memuat dokumen pemeliharaan');
+  }
+});
+
 router.get('/laporan/pdf/:jenis', async (req, res) => {
   try {
     const pool = await getPool();
@@ -997,19 +1206,86 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         <p style="font-size:11px;color:#444;margin:4px 0 8px;"><em>Mutasi adalah pemindahan hak penguasaan dan/atau lokasi penempatan perangkat TIK antar Satker atau ruangan secara permanen.</em></p>
         <table><thead><tr><th>No</th><th>No. BAST</th><th>No. Sprin</th><th>Kode BMN</th><th>Penerima / Satker</th><th>Ruangan Tujuan</th><th>Tgl Mutasi</th><th>Status</th></tr></thead><tbody>${mutasiHtml}</tbody></table>`;
     } else if (jenis === 'pemeliharaan-qc') {
-      judul = 'Laporan Pemeliharaan, SPK & Uji Kelayakan Teknis (QC)';
+      judul = 'Laporan Pemeliharaan Perangkat TIK';
       const [rows] = await pool.query('SELECT * FROM pemeliharaan_aset WHERE removed = 0 ORDER BY id_servis DESC');
-      thead = '<tr><th>No</th><th>No. Tiket</th><th>Kode BMN</th><th>Kerusakan</th><th>No. SPK</th><th>Vendor</th><th>Status QC</th><th>Total Biaya</th></tr>';
-      tbody = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.no_tiket}</td><td>${r.kode_bmn || '-'}</td><td>${r.jenis_kerusakan}</td><td>${r.no_spk || '-'}</td><td>${r.vendor || '-'}</td><td>${r.status_qc}</td><td>Rp ${Number(r.total_biaya || 0).toLocaleString('id-ID')}</td></tr>`).join('');
+      const isEksternal = (r) => r.vendor && String(r.vendor).trim() && String(r.vendor).trim() !== '-';
+      const internalRows = rows.filter((r) => !isEksternal(r));
+      const eksternalRows = rows.filter((r) => isEksternal(r));
+
+      const internalHtml = internalRows.length
+        ? internalRows
+            .map(
+              (r, i) =>
+                `<tr><td>${i + 1}</td><td>${r.no_tiket}</td><td>${r.kode_bmn || '-'}</td><td>${r.jenis_kerusakan}</td><td>${r.status_qc}</td><td>${r.status_verifikasi || '-'}</td></tr>`
+            )
+            .join('')
+        : '<tr><td colspan="6" style="text-align:center;">Tidak ada data pemeliharaan internal</td></tr>';
+
+      let sumBiaya = 0;
+      const eksternalHtml = eksternalRows.length
+        ? eksternalRows
+            .map((r, i) => {
+              const biaya = Number(r.total_biaya || 0);
+              sumBiaya += biaya;
+              const noBast =
+                r.status_qc === 'Lolos QC' || r.status_verifikasi === 'Selesai'
+                  ? `BAST/${r.no_tiket || r.no_spk || '-'}`
+                  : '-';
+              return `<tr><td>${i + 1}</td><td>${r.no_tiket}</td><td>${r.kode_bmn || '-'}</td><td>${r.jenis_kerusakan}</td><td class="nowrap">${r.no_spk || '-'}</td><td class="nowrap">${noBast}</td><td>${r.vendor || '-'}</td><td>${r.status_qc}</td><td class="nowrap">Rp ${biaya.toLocaleString('id-ID')}</td></tr>`;
+            })
+            .join('') +
+          `<tr style="font-weight:bold;background:#f5f5f5;"><td colspan="8" style="text-align:right;">TOTAL BIAYA VENDOR (${eksternalRows.length} Tiket)</td><td class="nowrap">Rp ${sumBiaya.toLocaleString('id-ID')}</td></tr>`
+        : '<tr><td colspan="9" style="text-align:center;">Tidak ada data pemeliharaan eksternal vendor</td></tr>';
+
+      customBodyHtml = `
+        <h4>1. Pemeliharaan Internal (Mandiri)</h4>
+        <p style="font-size:11px;color:#444;margin:4px 0 8px;"><em>Pemeliharaan internal adalah perbaikan ringan mandiri yang ditangani langsung oleh Operator/Teknisi (Subbidtekkom &amp; Subbidtekinfo) beserta uji kelayakan teknis (QC).</em></p>
+        <table><thead><tr><th>No</th><th>No. Tiket</th><th>Kode BMN</th><th>Diagnosis Kerusakan</th><th>Status QC</th><th>Status Verifikasi</th></tr></thead><tbody>${internalHtml}</tbody></table>
+        <h4 style="margin-top:18px;">2. Pemeliharaan Eksternal (Vendor Rekanan &amp; SPK)</h4>
+        <p style="font-size:11px;color:#444;margin:4px 0 8px;"><em>Pemeliharaan eksternal adalah perbaikan berat atau pengadaan suku cadang yang dilaksanakan oleh Vendor Rekanan berdasarkan Surat Perintah Kerja (SPK) dan realisasi biaya faktur.</em></p>
+        <table><thead><tr><th>No</th><th>No. Tiket</th><th>Kode BMN</th><th>Diagnosis Kerusakan</th><th>No. SPK</th><th>No. BAST</th><th>Vendor</th><th>Status QC</th><th>Total Biaya</th></tr></thead><tbody>${eksternalHtml}</tbody></table>`;
     } else if (jenis === 'audit-kmeans') {
       judul = 'Laporan Audit K-Means Clustering & Early Warning Fraud';
       const [rows] = await pool.query(
-        `SELECT a.kode_bmn, a.nama_perangkat, h.skor_x1_norm, h.skor_x2_norm, h.skor_x3_norm, h.jarak_euclidean, h.klaster_label, h.probabilitas_risiko
+        `SELECT a.kode_bmn, a.nama_perangkat, h.x1_raw, h.x2_raw, h.x3_raw,
+                h.skor_x1_norm, h.skor_x2_norm, h.skor_x3_norm, h.jarak_euclidean, h.klaster_label, h.probabilitas_risiko
          FROM hasil_klaster_aset h JOIN aset_tik a ON h.id_aset = a.id_aset
          WHERE h.id_analisis = (SELECT MAX(id_analisis) FROM analisis_kmeans) ORDER BY h.probabilitas_risiko DESC`
       );
-      thead = '<tr><th>No</th><th>Kode BMN</th><th>Perangkat TIK</th><th>X1 Norm</th><th>X2 Norm</th><th>X3 Norm</th><th>Jarak</th><th>Klaster</th><th>Risiko</th></tr>';
-      tbody = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.kode_bmn}</td><td>${r.nama_perangkat}</td><td>${Number(r.skor_x1_norm).toFixed(2)}</td><td>${Number(r.skor_x2_norm).toFixed(2)}</td><td>${Number(r.skor_x3_norm).toFixed(2)}</td><td>${Number(r.jarak_euclidean).toFixed(3)}</td><td>${r.klaster_label}</td><td>${r.probabilitas_risiko}%</td></tr>`).join('');
+      const cntAnomali = rows.filter((r) => String(r.klaster_label || '').toLowerCase().includes('anomali') || String(r.klaster_label || '').toLowerCase().includes('fraud')).length;
+      const cntWaspada = rows.filter((r) => String(r.klaster_label || '').toLowerCase().includes('waspada')).length;
+      const cntNormal = Math.max(0, rows.length - cntAnomali - cntWaspada);
+      const rowsHtml = rows
+        .map((r, i) => {
+          const lbl = String(r.klaster_label || '').toLowerCase();
+          const tindak =
+            lbl.includes('anomali') || lbl.includes('fraud')
+              ? 'Perlu Audit Lanjutan'
+              : lbl.includes('waspada')
+                ? 'Pemantauan'
+                : 'Aman';
+          return `<tr>
+            <td>${i + 1}</td>
+            <td class="nowrap">${r.kode_bmn}</td>
+            <td>${r.nama_perangkat}</td>
+            <td class="nowrap">${Number(r.skor_x1_norm).toFixed(2)}<br/><small style="color:#555;">${Math.round(Number(r.x1_raw || 0))}x servis</small></td>
+            <td class="nowrap">${Number(r.skor_x2_norm).toFixed(2)}<br/><small style="color:#555;">rasio ${Number(r.x2_raw || 0).toFixed(2)}</small></td>
+            <td class="nowrap">${Number(r.skor_x3_norm).toFixed(2)}<br/><small style="color:#555;">${Math.round(Number(r.x3_raw || 0))} hr</small></td>
+            <td class="nowrap">${Number(r.jarak_euclidean).toFixed(3)}</td>
+            <td>${r.klaster_label}</td>
+            <td class="nowrap">${r.probabilitas_risiko}%</td>
+            <td>${tindak}</td>
+          </tr>`;
+        })
+        .join('');
+      customBodyHtml = `
+        <div style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;padding:8px 12px;margin:8px 0 12px;font-size:11.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <span><strong>Total Aset Dianalisis:</strong> ${rows.length} Unit</span>
+          <span><strong>Normal:</strong> ${cntNormal}</span>
+          <span><strong>Waspada:</strong> ${cntWaspada}</span>
+          <span><strong>Anomali / Indikasi Fraud:</strong> ${cntAnomali}</span>
+        </div>
+        <table><thead><tr><th>No</th><th>Kode BMN</th><th>Perangkat TIK</th><th>X1 (Frek.)</th><th>X2 (Rasio)</th><th>X3 (Durasi)</th><th>Jarak</th><th>Klaster</th><th>Risiko</th><th>Tindak Lanjut</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
     } else if (jenis === 'rekonsiliasi-bar') {
       judul = 'Berita Acara Rekonsiliasi (BAR) & Stock Opname BMN';
       const [rows] = await pool.query(
@@ -1024,26 +1300,32 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         )
         .join('');
     } else if (jenis === 'data-master') {
-      judul = 'Laporan Data Master (Satker, Personel, Kategori & Vendor)';
+      judul = 'Laporan Data Induk Pengelolaan BMN';
       const [satkerRows] = await pool.query('SELECT kode_satker, nama_satker, pimpinan_satker, telepon FROM satuan_kerja WHERE removed = 0 ORDER BY id_satker ASC');
       const [personelRows] = await pool.query('SELECT nrp, nama_lengkap, pangkat, jabatan, satker FROM personel WHERE removed = 0 ORDER BY id_personel ASC');
       const [kategoriRows] = await pool.query('SELECT kode_kategori, nama_kategori, masa_manfaat_default FROM kategori_aset WHERE removed = 0 ORDER BY id_kategori ASC');
-      const [vendorRows] = await pool.query('SELECT nama_vendor, npwp, telepon, status_vendor FROM vendor_pelaksana WHERE removed = 0 ORDER BY id_vendor ASC');
+      const [vendorRows] = await pool.query('SELECT nama_vendor, npwp, telepon, alamat, status_vendor FROM vendor_pelaksana WHERE removed = 0 ORDER BY id_vendor ASC');
+      const [lokasiRows] = await pool.query('SELECT kode_ruangan, nama_ruangan FROM lokasi_penempatan WHERE removed = 0 ORDER BY id_lokasi ASC');
 
       const satkerHtml = satkerRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.kode_satker}</td><td>${r.nama_satker}</td><td>${r.pimpinan_satker || '-'}</td><td>${r.telepon || '-'}</td></tr>`).join('');
       const personelHtml = personelRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.nrp}</td><td>${r.nama_lengkap}</td><td>${r.pangkat || '-'}</td><td>${r.jabatan || '-'}</td><td>${r.satker || '-'}</td></tr>`).join('');
       const kategoriHtml = kategoriRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.kode_kategori}</td><td>${r.nama_kategori}</td><td>${r.masa_manfaat_default} Tahun</td></tr>`).join('');
-      const vendorHtml = vendorRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.nama_vendor}</td><td>${r.npwp || '-'}</td><td>${r.telepon || '-'}</td><td>${r.status_vendor}</td></tr>`).join('');
+      const vendorHtml = vendorRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.nama_vendor}</td><td class="nowrap">${r.npwp || '-'}</td><td class="nowrap">${r.telepon || '-'}</td><td>${r.alamat || '-'}</td><td>${r.status_vendor}</td></tr>`).join('');
+      const lokasiHtml = lokasiRows.length
+        ? lokasiRows.map((r, i) => `<tr><td>${i + 1}</td><td class="nowrap">${r.kode_ruangan || '-'}</td><td>${r.nama_ruangan || '-'}</td></tr>`).join('')
+        : '<tr><td colspan="3" style="text-align:center;">Tidak ada data lokasi penempatan</td></tr>';
 
       customBodyHtml = `
-        <h4>1. Daftar Satuan Kerja (Satker)</h4>
+        <h4>1. Daftar Satuan Kerja (Satker) — (${satkerRows.length} Data)</h4>
         <table><thead><tr><th>No</th><th>Kode Satker</th><th>Nama Satker</th><th>Pimpinan</th><th>Telepon</th></tr></thead><tbody>${satkerHtml}</tbody></table>
-        <h4>2. Daftar Personel (NRP)</h4>
+        <h4>2. Daftar Personel (NRP) — (${personelRows.length} Data)</h4>
         <table><thead><tr><th>No</th><th>NRP / NIP</th><th>Nama Lengkap</th><th>Pangkat</th><th>Jabatan</th><th>Satker</th></tr></thead><tbody>${personelHtml}</tbody></table>
-        <h4>3. Daftar Kategori Aset BMN</h4>
+        <h4>3. Daftar Kategori Aset BMN — (${kategoriRows.length} Data)</h4>
         <table><thead><tr><th>No</th><th>Kode Kategori</th><th>Nama Kategori</th><th>Masa Manfaat</th></tr></thead><tbody>${kategoriHtml}</tbody></table>
-        <h4>4. Daftar Vendor Pelaksana</h4>
-        <table><thead><tr><th>No</th><th>Nama Vendor</th><th>NPWP</th><th>Telepon</th><th>Status</th></tr></thead><tbody>${vendorHtml}</tbody></table>`;
+        <h4>4. Daftar Vendor Pelaksana — (${vendorRows.length} Data)</h4>
+        <table><thead><tr><th>No</th><th>Nama Vendor</th><th>NPWP</th><th>Telepon</th><th>Alamat</th><th>Status</th></tr></thead><tbody>${vendorHtml}</tbody></table>
+        <h4>5. Daftar Lokasi Penempatan (DIR / Ruangan) — (${lokasiRows.length} Data)</h4>
+        <table><thead><tr><th>No</th><th>Kode Ruangan</th><th>Nama Ruangan</th></tr></thead><tbody>${lokasiHtml}</tbody></table>`;
     } else {
       const targetYear = Number(req.query.tahun) || new Date().getFullYear();
       judul = `Laporan Inventaris & Depresiasi Aset TIK (BMN) - Tahun ${targetYear}`;

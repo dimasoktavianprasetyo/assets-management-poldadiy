@@ -94,6 +94,12 @@ function mapRow(entity, row) {
     out.penyusutan_tahunan = Math.round(annualDep);
     out.akumulasi_penyusutan = Math.round(accumDep);
   }
+  if (entity === 'pemeliharaan') {
+    out.jenis_pemeliharaan =
+      row.vendor && String(row.vendor).trim() && String(row.vendor).trim() !== '-'
+        ? 'Eksternal'
+        : 'Internal';
+  }
   return out;
 }
 
@@ -137,6 +143,14 @@ async function listEntity(req, res) {
     const likes = cfg.searchFields.map((f) => `${f} LIKE ?`).join(' OR ');
     where += ` AND (${likes})`;
     cfg.searchFields.forEach(() => params.push(`%${q}%`));
+  }
+  if (entity === 'pemeliharaan' && req.query.jenis_pemeliharaan) {
+    const jp = String(req.query.jenis_pemeliharaan).trim();
+    if (jp === 'Eksternal') {
+      where += " AND vendor IS NOT NULL AND TRIM(vendor) <> '' AND TRIM(vendor) <> '-'";
+    } else if (jp === 'Internal') {
+      where += " AND (vendor IS NULL OR TRIM(vendor) = '' OR TRIM(vendor) = '-')";
+    }
   }
   for (const f of cfg.fields) {
     const val = req.query[f];
@@ -352,6 +366,8 @@ async function createEntity(req, res) {
   if (entity === 'sirkulasi') {
     if ((req.user?.kode_role || req.user?.role) === 'satker') {
       body.status_pinjam = 'Menunggu Verifikasi';
+      body.no_bast = '';
+      body.kondisi_keluar = 'Baik';
       delete body.tgl_kembali_aktual;
     }
 
@@ -437,8 +453,21 @@ async function createEntity(req, res) {
     if (!String(body.no_tiket || '').trim()) {
       body.no_tiket = await generateNextDocNumber(pool, cfg.table, 'no_tiket', `TIK-${year}-`);
     }
-    if (!String(body.no_spk || '').trim()) {
+    if (!body.tgl_lapor) {
+      body.tgl_lapor = new Date().toISOString().slice(0, 10);
+    }
+    const creatorRole = req.user?.kode_role || req.user?.role;
+    if (creatorRole === 'satker' || body.jenis_pemeliharaan === 'Internal') {
+      body.no_spk = null;
+      body.vendor = null;
+      body.id_vendor = null;
+      body.total_biaya = 0;
+    } else if (!String(body.no_spk || '').trim()) {
       body.no_spk = await generateNextDocNumber(pool, cfg.table, 'no_spk', `SPK/TIK/${year}/`);
+    }
+    if (creatorRole === 'satker') {
+      body.status_qc = 'Menunggu QC';
+      body.status_verifikasi = 'Proses';
     }
   }
   if (entity === 'rekonsiliasi' && !String(body.no_bar || '').trim()) {
@@ -478,7 +507,15 @@ async function updateEntity(req, res) {
 
   const pool = await getPool();
   const body = { ...req.body };
-  if (entity === 'sirkulasi' && (req.user?.kode_role || req.user?.role) === 'satker') {
+  const userRole = req.user?.kode_role || req.user?.role;
+  if (entity === 'pemeliharaan' && userRole === 'satker') {
+    return res.status(403).json({
+      success: false,
+      result: null,
+      message: 'Akses ditolak: Role Satker tidak dapat mengubah data pemeliharaan, biaya, atau status verifikasi.',
+    });
+  }
+  if (entity === 'sirkulasi' && userRole === 'satker') {
     if (body.status_pinjam !== undefined && body.status_pinjam !== 'Menunggu Verifikasi') {
       return res.status(403).json({
         success: false,
@@ -493,6 +530,17 @@ async function updateEntity(req, res) {
   }
   if (entity === 'sirkulasi' && Array.isArray(body.kode_bmn)) {
     body.kode_bmn = body.kode_bmn[0];
+  }
+  if (entity === 'pemeliharaan') {
+    if (body.jenis_pemeliharaan === 'Internal') {
+      body.no_spk = null;
+      body.vendor = null;
+      body.id_vendor = null;
+      body.total_biaya = 0;
+    } else if (body.jenis_pemeliharaan === 'Eksternal' && !String(body.no_spk || '').trim()) {
+      const year = new Date().getFullYear();
+      body.no_spk = await generateNextDocNumber(pool, cfg.table, 'no_spk', `SPK/TIK/${year}/`);
+    }
   }
   const sets = [];
   const vals = [];
@@ -525,6 +573,14 @@ async function updateEntity(req, res) {
 async function deleteEntity(req, res) {
   try {
     const { entity, id } = req.params;
+    const userRole = req.user?.kode_role || req.user?.role;
+    if (entity === 'pemeliharaan' && userRole === 'satker') {
+      return res.status(403).json({
+        success: false,
+        result: null,
+        message: 'Akses ditolak: Role Satker tidak dapat menghapus tiket pemeliharaan.',
+      });
+    }
     if (entity === 'users') return deleteUser(req, res);
     const cfg = ENTITY_CONFIG[entity];
     if (!cfg) return res.status(404).json({ success: false, message: 'Entitas tidak dikenal' });

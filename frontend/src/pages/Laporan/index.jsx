@@ -16,7 +16,7 @@ const LAPORAN_LIST = [
   },
   {
     jenis: 'pemeliharaan-qc',
-    title: 'Laporan Pemeliharaan, SPK & Uji QC',
+    title: 'Laporan Pemeliharaan Perangkat TIK',
     desc: 'Rekap tiket kerusakan, perbaikan vendor, hasil uji kelayakan teknis (QC), dan biaya servis (Rp).',
   },
   {
@@ -31,7 +31,7 @@ const LAPORAN_LIST = [
   },
   {
     jenis: 'data-master',
-    title: 'Laporan Data Master (Satker, Personel, Kategori & Vendor)',
+    title: 'Laporan Data Induk Pengelolaan BMN',
     desc: 'Rekap data referensi Satuan Kerja, Personel (NRP), Kategori Aset BMN, dan Vendor Pelaksana rekanan BID TIK Polda DIY.',
   },
 ];

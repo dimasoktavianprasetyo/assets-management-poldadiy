@@ -206,8 +206,19 @@ async function extractAssetFeatures() {
   const maintById = new Map();
   const maintByKode = new Map();
   for (const m of maintRows) {
-    if (m.id_aset) maintById.set(m.id_aset, m);
-    else if (m.kode_bmn) maintByKode.set(m.kode_bmn, m);
+    if (m.id_aset) {
+      const prev = maintById.get(m.id_aset) || { frek: 0, total_biaya: 0 };
+      maintById.set(m.id_aset, {
+        frek: prev.frek + Number(m.frek || 0),
+        total_biaya: prev.total_biaya + Number(m.total_biaya || 0),
+      });
+    } else if (m.kode_bmn) {
+      const prev = maintByKode.get(m.kode_bmn) || { frek: 0, total_biaya: 0 };
+      maintByKode.set(m.kode_bmn, {
+        frek: prev.frek + Number(m.frek || 0),
+        total_biaya: prev.total_biaya + Number(m.total_biaya || 0),
+      });
+    }
   }
   const circByKode = new Map();
   for (const c of circRows) {
@@ -215,7 +226,14 @@ async function extractAssetFeatures() {
   }
 
   return assets.map((a) => {
-    const m = maintById.get(a.id_aset) || maintByKode.get(a.kode_bmn);
+    const mId = maintById.get(a.id_aset);
+    const mKode = maintByKode.get(a.kode_bmn);
+    const m = mId || mKode
+      ? {
+          frek: Number(mId?.frek || 0) + Number(mKode?.frek || 0),
+          total_biaya: Number(mId?.total_biaya || 0) + Number(mKode?.total_biaya || 0),
+        }
+      : null;
     const c = circByKode.get(a.kode_bmn);
     const { bookValue, annualDep } = computeBookValue(a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan);
     const denom = Math.max(bookValue > 0 ? bookValue : annualDep, 1);

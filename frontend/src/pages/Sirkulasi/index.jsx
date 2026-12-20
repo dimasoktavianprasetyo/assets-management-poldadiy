@@ -542,6 +542,16 @@ export default function SirkulasiPage() {
   const scopedFields = useMemo(
     () => ({
       ...fields,
+      no_bast: {
+        ...fields.no_bast,
+        disableForForm: isSatker,
+        disableForUpdate: isSatker,
+      },
+      kondisi_keluar: {
+        ...fields.kondisi_keluar,
+        disableForForm: isSatker,
+        disableForUpdate: isSatker,
+      },
       tgl_kembali_aktual: {
         ...fields.tgl_kembali_aktual,
         disableForForm: isSatker,
@@ -620,9 +630,11 @@ export default function SirkulasiPage() {
               icon={<FileTextOutlined />}
               onClick={() => window.open(buildDokumenSirkulasiUrl(id), '_blank', 'noopener,noreferrer')}
             >
-              {record?.jenis_sirkulasi === 'Mutasi' || st === 'Selesai'
-                ? 'Unduh BAST'
-                : 'Unduh SPK'}
+              {record?.jenis_sirkulasi === 'Mutasi'
+                ? 'BAST Mutasi'
+                : st === 'Selesai'
+                  ? 'BAST Pengembalian'
+                  : 'BAST Pinjam Pakai'}
             </Button>
           );
         },

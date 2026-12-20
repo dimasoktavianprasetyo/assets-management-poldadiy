@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { request } from '@/request';
 import { useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import dayjs from 'dayjs';
@@ -92,7 +93,8 @@ function ProfilKesatuanTab({ canEdit }) {
   const [logoKiri, setLogoKiri] = useState(saved.logo_polda || '/Lambang_Polda_DIY.png');
   const [logoKanan, setLogoKanan] = useState(saved.logo_tik || '/TIK_POLRI.png');
 
-  const instansi = Form.useWatch('nama_instansi', form) || 'KEPOLISIAN DAERAH D.I. YOGYAKARTA';
+  const rawInstansi = Form.useWatch('nama_instansi', form);
+  const instansi = rawInstansi === 'KEPOLISIAN DAERAH D.I. YOGYAKARTA' ? 'DAERAH ISTIMEWA YOGYAKARTA' : (rawInstansi || 'DAERAH ISTIMEWA YOGYAKARTA');
   const satker = Form.useWatch('nama_satker', form) || 'BIDANG TEKNOLOGI INFORMASI DAN KOMUNIKASI (BID TIK)';
   const alamat = Form.useWatch('alamat_markas', form) || 'Jl. Ringroad Utara, Condongcatur, Depok, Sleman, D.I. Yogyakarta 55283';
   const previewFormat = Form.useWatch('format_tanggal', form) || saved.format_tanggal || 'DD/MM/YYYY';
@@ -122,7 +124,7 @@ function ProfilKesatuanTab({ canEdit }) {
       disabled={!canEdit}
       onFinish={handleSave}
       initialValues={{
-        nama_instansi: saved.nama_instansi || 'KEPOLISIAN DAERAH D.I. YOGYAKARTA',
+        nama_instansi: saved.nama_instansi === 'KEPOLISIAN DAERAH D.I. YOGYAKARTA' ? 'DAERAH ISTIMEWA YOGYAKARTA' : (saved.nama_instansi || 'DAERAH ISTIMEWA YOGYAKARTA'),
         nama_satker: saved.nama_satker || 'BIDANG TEKNOLOGI INFORMASI DAN KOMUNIKASI (BID TIK)',
         alamat_markas: saved.alamat_markas || 'Jl. Ringroad Utara, Condongcatur, Depok, Sleman, D.I. Yogyakarta 55283',
         format_tanggal: saved.format_tanggal || 'DD/MM/YYYY',
@@ -134,6 +136,9 @@ function ProfilKesatuanTab({ canEdit }) {
       }}
       style={{ maxWidth: 760 }}
     >
+      <Form.Item label="Instansi Pusat">
+        <Input value="KEPOLISIAN NEGARA REPUBLIK INDONESIA" disabled />
+      </Form.Item>
       <Form.Item name="nama_instansi" label="Nama Instansi Induk" rules={[{ required: true }]}>
         <Input />
       </Form.Item>
@@ -231,6 +236,9 @@ function ProfilKesatuanTab({ canEdit }) {
         >
           <img src={logoKiri} alt="Logo Polda DIY" style={{ height: 56, width: 'auto', objectFit: 'contain' }} />
           <div style={{ textAlign: 'center', flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#111827' }}>
+              KEPOLISIAN NEGARA REPUBLIK INDONESIA
+            </div>
             <div style={{ fontWeight: 700, fontSize: 13, color: '#111827' }}>{instansi}</div>
             <div style={{ fontWeight: 700, fontSize: 14, color: '#111827' }}>{satker}</div>
             <div style={{ fontSize: 11, color: '#4b5563', marginTop: 2 }}>{alamat}</div>
@@ -252,6 +260,18 @@ function ProfilKesatuanTab({ canEdit }) {
 function ParameterBmnTab({ canEdit }) {
   const saved = loadSavedSettings();
   const [form] = Form.useForm();
+  const [kategoriList, setKategoriList] = useState([]);
+
+  useEffect(() => {
+    request
+      .listAll({ entity: 'kategori' })
+      .then((res) => {
+        if (res?.success && Array.isArray(res?.result)) {
+          setKategoriList(res.result);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSave = (values) => {
     saveSettingsLocal(values);
@@ -298,26 +318,19 @@ function ParameterBmnTab({ canEdit }) {
       <Divider orientation="left">Estimasi Masa Manfaat Default per Kategori (Tahun)</Divider>
 
       <Row gutter={16}>
-        <Col xs={24} md={12}>
-          <Form.Item name="masa_radio_ht" label="Perangkat Radio HT & Alkom">
-            <InputNumber min={4} max={8} addonAfter="Tahun" style={{ width: '100%' }} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item name="masa_komputer" label="Komputer / Laptop / PC Dinas">
-            <InputNumber min={4} max={8} addonAfter="Tahun" style={{ width: '100%' }} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item name="masa_jaringan" label="Perangkat Jaringan (Router / Switch / Repeater)">
-            <InputNumber min={4} max={8} addonAfter="Tahun" style={{ width: '100%' }} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item name="masa_server" label="Infrastruktur Server & Rak Data">
-            <InputNumber min={4} max={8} addonAfter="Tahun" style={{ width: '100%' }} />
-          </Form.Item>
-        </Col>
+        {kategoriList.length > 0 ? (
+          kategoriList.map((k) => (
+            <Col xs={24} md={12} key={k.id_kategori}>
+              <Form.Item label={`${k.kode_kategori ? `${k.kode_kategori} - ` : ''}${k.nama_kategori}`}>
+                <InputNumber value={k.masa_manfaat_default} addonAfter="Tahun" style={{ width: '100%' }} disabled />
+              </Form.Item>
+            </Col>
+          ))
+        ) : (
+          <Col span={24}>
+            <span style={{ color: '#888' }}>Belum ada data kategori di Master Data BMN.</span>
+          </Col>
+        )}
       </Row>
 
       <Form.Item

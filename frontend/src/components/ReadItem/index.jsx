@@ -24,10 +24,18 @@ export default function ReadItem({ config }) {
 
   if (fields) readColumns = [...dataForRead({ fields: fields, translate: translate })];
   useEffect(() => {
+    const feedbackKey = fields ? Object.keys(fields).find((k) => fields[k]?.hasFeedback) : undefined;
+    const activeFeedback = feedbackKey ? currentResult?.[feedbackKey] : undefined;
     const list = [];
     readColumns.map((props) => {
       const propsKey = props.dataIndex;
-      const propsTitle = props.title;
+      const fieldCfg = fields?.[propsKey];
+      if (fieldCfg?.feedback && activeFeedback && activeFeedback !== fieldCfg.feedback) {
+        return;
+      }
+      const propsTitle =
+        (fieldCfg?.labelByFeedback && activeFeedback && fieldCfg.labelByFeedback[activeFeedback]) ||
+        props.title;
       const isDate = props.isDate || false;
       const isCurrency = props.isCurrency || false;
       let value = valueByString(currentResult, propsKey);

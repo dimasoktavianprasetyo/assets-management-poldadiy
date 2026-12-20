@@ -179,10 +179,24 @@ export default function DataTable({ config, extra = [] }) {
       : []),
   ];
 
+  const feedbackKey = fields
+    ? Object.keys(fields).find((k) => fields[k]?.hasFeedback)
+    : undefined;
+  const activeFeedbackVal = feedbackKey ? activeFilters[feedbackKey] : undefined;
+
   const staticFilterFields = fields
     ? Object.entries(fields)
         .filter(([, cfg]) => Array.isArray(cfg?.options) && cfg.options.length > 0)
-        .map(([key, cfg]) => ({ key, label: cfg.label || key, options: cfg.options }))
+        .map(([key, cfg]) => ({
+          key,
+          label:
+            (cfg.labelByFeedback && activeFeedbackVal && cfg.labelByFeedback[activeFeedbackVal]) ||
+            cfg.label ||
+            key,
+          options:
+            (cfg.optionsByFeedback && activeFeedbackVal && cfg.optionsByFeedback[activeFeedbackVal]) ||
+            cfg.options,
+        }))
     : [];
 
   const allFilterFields = [

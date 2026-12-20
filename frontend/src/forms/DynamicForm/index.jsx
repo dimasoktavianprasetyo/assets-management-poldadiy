@@ -51,7 +51,8 @@ function ComboAsync({ entity, displayLabels = [], outputValue = '_id', placehold
 }
 
 export default function DynamicForm({ fields, isUpdateForm = false }) {
-  const [feedback, setFeedback] = useState();
+  const defaultFeedback = Object.values(fields || {}).find((f) => f?.hasFeedback)?.defaultValue;
+  const [feedback, setFeedback] = useState(defaultFeedback);
 
   return (
     <div>
@@ -61,14 +62,19 @@ export default function DynamicForm({ fields, isUpdateForm = false }) {
         if ((isUpdateForm && !field.disableForUpdate) || !field.disableForForm) {
           field.name = key;
           if (!field.label) field.label = key;
+          const resolvedField =
+            field.labelByFeedback && feedback && field.labelByFeedback[feedback]
+              ? { ...field, label: field.labelByFeedback[feedback] }
+              : field;
           if (field.hasFeedback)
             return (
-              <FormElement feedback={feedback} setFeedback={setFeedback} key={key} field={field} />
+              <FormElement feedback={feedback} setFeedback={setFeedback} key={key} field={resolvedField} />
             );
-          else if (feedback && field.feedback) {
-            if (feedback == field.feedback) return <FormElement key={key} field={field} />;
+          else if (field.feedback) {
+            if (feedback == field.feedback) return <FormElement key={key} field={resolvedField} feedback={feedback} />;
+            return null;
           } else {
-            return <FormElement key={key} field={field} />;
+            return <FormElement key={key} field={resolvedField} feedback={feedback} />;
           }
         }
       })}
@@ -101,7 +107,10 @@ function FormElement({ field, feedback, setFeedback }) {
           width: '100%',
         }}
       >
-        {field.options?.map((option) => {
+        {(field.optionsByFeedback && feedback && field.optionsByFeedback[feedback]
+          ? field.optionsByFeedback[feedback]
+          : field.options
+        )?.map((option) => {
           return (
             <Select.Option key={`${uniqueId()}`} value={option.value}>
               {option.label}
@@ -125,11 +134,17 @@ function FormElement({ field, feedback, setFeedback }) {
     >
       <Select
         defaultValue={field.defaultValue}
+        onChange={(val) => {
+          if (field.hasFeedback && setFeedback) setFeedback(val);
+        }}
         style={{
           width: '100%',
         }}
       >
-        {field.options?.map((option) => {
+        {(field.optionsByFeedback && feedback && field.optionsByFeedback[feedback]
+          ? field.optionsByFeedback[feedback]
+          : field.options
+        )?.map((option) => {
           return (
             <Select.Option key={`${uniqueId()}`} value={option.value}>
               <Tag bordered={false} color={option.color}>
@@ -191,7 +206,10 @@ function FormElement({ field, feedback, setFeedback }) {
           width: '100%',
         }}
       >
-        {field.options?.map((option) => {
+        {(field.optionsByFeedback && feedback && field.optionsByFeedback[feedback]
+          ? field.optionsByFeedback[feedback]
+          : field.options
+        )?.map((option) => {
           return (
             <Select.Option key={`${uniqueId()}`} value={option.value} label={option.label}>
               <Tag bordered={false} color={option.color}>
@@ -216,6 +234,9 @@ function FormElement({ field, feedback, setFeedback }) {
     >
       <Select
         defaultValue={field.defaultValue}
+        onChange={(val) => {
+          if (field.hasFeedback && setFeedback) setFeedback(val);
+        }}
         style={{
           width: '100%',
         }}
@@ -373,6 +394,7 @@ function FormElement({ field, feedback, setFeedback }) {
         withRedirect={field.withRedirect}
         urlToRedirect={field.urlToRedirect}
         redirectLabel={field.redirectLabel}
+        filterOptionItem={field.filterOptionItem}
       ></SelectAsync>
     ),
     comboAsync: (

@@ -200,7 +200,7 @@ async function extractAssetFeatures() {
   const [circRows] = await pool.query(
     `SELECT kode_bmn,
       SUM(GREATEST(0, DATEDIFF(COALESCE(tgl_kembali_aktual, CURDATE()), tgl_pinjam))) AS durasi
-     FROM sirkulasi_peminjaman WHERE removed = 0 GROUP BY kode_bmn`
+     FROM sirkulasi_peminjaman WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' GROUP BY kode_bmn`
   );
 
   const maintById = new Map();

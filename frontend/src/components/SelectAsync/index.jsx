@@ -18,6 +18,7 @@ const SelectAsync = ({
   mode,
   value,
   onChange,
+  filterOptionItem,
 }) => {
   const translate = useLanguage();
   const [selectOptions, setOptions] = useState([]);
@@ -72,7 +73,8 @@ const SelectAsync = ({
     //   const label = `+ ${translate(redirectLabel)}`;
     //   list.push({ value, label });
     // }
-    selectOptions.map((optionField) => {
+    const filtered = filterOptionItem ? selectOptions.filter(filterOptionItem) : selectOptions;
+    filtered.map((optionField) => {
       const value = optionField[outputValue] ?? optionField;
       const label = labels(optionField);
       const currentColor = optionField[outputValue]?.color ?? optionField?.color;

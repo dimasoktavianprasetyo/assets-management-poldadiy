@@ -153,6 +153,9 @@ export function dataForTable({ fields, translate, moneyFormatter, dateFormat }) 
         dataIndex: keyIndex,
         onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
         render: (_, record) => {
+          if (typeof field.customRender === 'function') {
+            return field.customRender(record[key], record);
+          }
           if (field.renderAsTag) {
             const selectedOption = field.options.find((x) => x.value === record[key]);
 
@@ -169,6 +172,9 @@ export function dataForTable({ fields, translate, moneyFormatter, dateFormat }) 
         dataIndex: keyIndex,
         onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
         render: (_, record) => {
+          if (typeof field.customRender === 'function') {
+            return field.customRender(record[key], record);
+          }
           if (field.renderAsTag) {
             const selectedOption = field.options.find((x) => x.value === record[key]);
 

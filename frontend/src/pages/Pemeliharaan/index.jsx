@@ -64,7 +64,7 @@ export default function PemeliharaanPage() {
   const config = {
     entity: 'pemeliharaan',
     PANEL_TITLE: 'Pemeliharaan & Uji QC',
-    DATATABLE_TITLE: 'Tiket Kerusakan, SPK Vendor, Uji QC & Biaya Servis',
+    DATATABLE_TITLE: 'Pemeliharaan & Servis Aset',
     ADD_NEW_ENTITY: 'Buat Tiket Kerusakan',
     ENTITY_NAME: 'pemeliharaan',
     fields,

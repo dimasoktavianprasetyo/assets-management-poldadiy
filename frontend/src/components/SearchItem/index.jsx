@@ -95,7 +95,7 @@ function SearchItemComponent({ config, onRerender }) {
       loading={isLoading}
       showSearch
       allowClear
-      placeholder={<SearchOutlined style={{ float: 'right', padding: '8px 0' }} />}
+      placeholder={config?.searchConfig?.placeholder || 'Cari data...'}
       defaultActiveFirstOption={false}
       filterOption={false}
       notFoundContent={searching ? '... Searching' : <Empty />}

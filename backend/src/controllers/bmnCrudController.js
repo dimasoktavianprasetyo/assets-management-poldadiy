@@ -58,7 +58,7 @@ const ENTITY_CONFIG = {
       'id_petugas', 'kode_bmn', 'tgl_pinjam', 'tgl_kembali_rencana', 'tgl_kembali_aktual',
       'kondisi_keluar', 'kondisi_kembali', 'status_pinjam', 'keperluan_dinas',
     ],
-    searchFields: ['no_bast', 'no_surat_perintah', 'kode_bmn', 'peminjam_satker'],
+    searchFields: ['no_bast', 'no_surat_perintah', 'kode_bmn', 'peminjam_satker', 'jenis_sirkulasi', 'keperluan_dinas'],
     hasRemoved: true,
   },
   pemeliharaan: {
@@ -188,7 +188,7 @@ async function listEntity(req, res) {
     const userMap = Object.fromEntries(userRows.map((u) => [u.id_user, u.nama]));
     if (entity === 'sirkulasi') {
       const [freqRows] = await pool.query(
-        'SELECT kode_bmn, COUNT(*) AS frek FROM sirkulasi_peminjaman WHERE removed = 0 GROUP BY kode_bmn'
+        "SELECT kode_bmn, COUNT(*) AS frek FROM sirkulasi_peminjaman WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' GROUP BY kode_bmn"
       );
       const [asetRows] = await pool.query(
         'SELECT kode_bmn, nama_perangkat FROM aset_tik WHERE removed = 0'
@@ -227,15 +227,25 @@ async function searchEntity(req, res) {
     if (!cfg) return res.status(404).json({ success: false, message: 'Entitas tidak dikenal' });
     const pool = await getPool();
     const q = (req.query.q || '').trim();
-    const likes = cfg.searchFields.map((f) => `${f} LIKE ?`).join(' OR ');
+    let likes = cfg.searchFields.map((f) => `${f} LIKE ?`).join(' OR ');
     const params = cfg.searchFields.map(() => `%${q}%`);
+    if (entity === 'sirkulasi' || entity === 'pemeliharaan') {
+      likes += ` OR EXISTS (SELECT 1 FROM aset_tik a WHERE a.kode_bmn = ${cfg.table}.kode_bmn AND a.removed = 0 AND (a.nama_perangkat LIKE ? OR a.merk_tipe LIKE ?))`;
+      params.push(`%${q}%`, `%${q}%`);
+    }
     const [rows] = await pool.query(
       `SELECT * FROM ${cfg.table} WHERE removed = 0 AND (${likes}) LIMIT 20`,
       params
     );
+    let mapped = rows.map((r) => mapRow(entity, r));
+    if ((entity === 'sirkulasi' || entity === 'pemeliharaan') && mapped.length) {
+      const [asetRows] = await pool.query('SELECT kode_bmn, nama_perangkat FROM aset_tik WHERE removed = 0');
+      const asetMap = Object.fromEntries(asetRows.map((a) => [a.kode_bmn, a.nama_perangkat]));
+      mapped = mapped.map((r) => ({ ...r, nama_perangkat: asetMap[r.kode_bmn] || '' }));
+    }
     return res.status(200).json({
       success: true,
-      result: rows.map((r) => mapRow(entity, r)),
+      result: mapped,
       message: 'Hasil pencarian ditemukan',
     });
   } catch (err) {
@@ -260,8 +270,8 @@ async function readEntity(req, res) {
   }
 }
 
-async function syncAsetStatusOnSirkulasi(pool, kodeBmn, statusPinjam) {
-  if (!kodeBmn) return;
+async function syncAsetStatusOnSirkulasi(pool, kodeBmn, statusPinjam, jenisSirkulasi = 'Peminjaman') {
+  if (!kodeBmn || jenisSirkulasi === 'Mutasi') return;
   if (statusPinjam === 'Dipinjam' || statusPinjam === 'Terlambat') {
     await pool.query(
       "UPDATE aset_tik SET status_operasional = 'Dipinjam' WHERE kode_bmn = ? AND removed = 0",
@@ -269,7 +279,7 @@ async function syncAsetStatusOnSirkulasi(pool, kodeBmn, statusPinjam) {
     );
   } else if (statusPinjam === 'Selesai') {
     const [active] = await pool.query(
-      "SELECT COUNT(*) AS cnt FROM sirkulasi_peminjaman WHERE kode_bmn = ? AND removed = 0 AND status_pinjam IN ('Dipinjam', 'Terlambat')",
+      "SELECT COUNT(*) AS cnt FROM sirkulasi_peminjaman WHERE kode_bmn = ? AND removed = 0 AND jenis_sirkulasi = 'Peminjaman' AND status_pinjam IN ('Dipinjam', 'Terlambat')",
       [kodeBmn]
     );
     if (!active[0]?.cnt) {
@@ -402,7 +412,7 @@ async function createEntity(req, res) {
       const [rows] = await pool.query(`SELECT * FROM ${cfg.table} WHERE ${cfg.pk} = ?`, [ins.insertId]);
       if (rows[0]) {
         insertedRows.push(rows[0]);
-        await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam);
+        await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam, rows[0].jenis_sirkulasi);
         if (lokasiInfo) {
           await pool.query('UPDATE aset_tik SET id_lokasi = ? WHERE kode_bmn = ? AND removed = 0', [
             lokasiInfo.id_lokasi,
@@ -449,7 +459,7 @@ async function createEntity(req, res) {
   const [rows] = await pool.query(`SELECT * FROM ${cfg.table} WHERE ${cfg.pk} = ?`, [ins.insertId]);
 
   if (entity === 'sirkulasi' && rows[0]) {
-    await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam);
+    await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam, rows[0].jenis_sirkulasi);
   }
 
   await logActivity(req.user?.id_user, `Tambah data ${entity} (#${ins.insertId})`, req);
@@ -498,7 +508,7 @@ async function updateEntity(req, res) {
   const [rows] = await pool.query(`SELECT * FROM ${cfg.table} WHERE ${cfg.pk} = ?`, [id]);
 
   if (entity === 'sirkulasi' && rows[0]) {
-    await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam);
+    await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam, rows[0].jenis_sirkulasi);
   }
 
   const logMsg =

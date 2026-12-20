@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Col, Form, notification, Popconfirm, Row, Space, Tag } from 'antd';
-import { CheckCircleOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, FileTextOutlined } from '@ant-design/icons';
+import { API_BASE_URL } from '@/config/serverApiConfig';
 import dayjs from 'dayjs';
 import { useDispatch, useSelector } from 'react-redux';
 import { request } from '@/request';
@@ -34,12 +35,13 @@ const fields = {
     label: 'Jenis Sirkulasi',
     required: true,
     defaultValue: 'Peminjaman',
+    hasFeedback: true,
     options: [
       { value: 'Peminjaman', label: 'Peminjaman', color: '#0958d9' },
       { value: 'Mutasi', label: 'Mutasi Penempatan', color: '#08979c' },
     ],
   },
-  no_surat_perintah: { type: 'string', label: 'No. Surat Perintah', required: true },
+  no_surat_perintah: { type: 'string', label: 'No. Surat Perintah', required: true, placeholder: 'Contoh: Sprin/123/IV/2026' },
   kode_bmn: {
     type: 'async',
     mode: 'multiple',
@@ -49,6 +51,7 @@ const fields = {
     displayLabels: ['kode_bmn', 'nama_perangkat', 'status_operasional'],
     outputValue: 'kode_bmn',
     placeholder: 'Pilih 1 atau lebih perangkat BMN...',
+    filterOptionItem: (item) => item?.status_operasional === 'Tersedia',
     customRender: (val, record) => (
       <div>
         <div style={{ fontWeight: 600, color: '#0f172a' }}>{record?.nama_perangkat || val}</div>
@@ -63,6 +66,7 @@ const fields = {
     displayLabels: ['kode_ruangan', 'nama_ruangan'],
     outputValue: 'id_lokasi',
     placeholder: 'Pilih ruangan tujuan jika Mutasi...',
+    feedback: 'Mutasi',
     disableForTable: true,
     disableForRead: true,
   },
@@ -83,12 +87,33 @@ const fields = {
       return '#1d39c4';
     },
   },
-  tgl_pinjam: { type: 'date', label: 'Tgl Pinjam / Mutasi', required: true },
-  tgl_kembali_rencana: { type: 'date', label: 'Rencana Kembali', required: true },
+  tgl_pinjam: {
+    type: 'date',
+    label: 'Tgl Pinjam / Mutasi',
+    labelByFeedback: {
+      Peminjaman: 'Tgl Pinjam',
+      Mutasi: 'Tgl Mutasi',
+    },
+    required: true,
+  },
+  tgl_kembali_rencana: {
+    type: 'date',
+    label: 'Rencana Kembali',
+    required: true,
+    feedback: 'Peminjaman',
+    customRender: (val, record, dateFormat) => {
+      if (record?.jenis_sirkulasi === 'Mutasi') return <span style={{ color: '#94a3b8' }}>-</span>;
+      if (!val) return '-';
+      const d = dayjs(val);
+      return d.isValid() ? d.format(dateFormat) : '-';
+    },
+  },
   tgl_kembali_aktual: {
     type: 'date',
     label: 'Kembali Aktual',
-    customRender: (val, _, dateFormat) => {
+    feedback: 'Peminjaman',
+    customRender: (val, record, dateFormat) => {
+      if (record?.jenis_sirkulasi === 'Mutasi') return <span style={{ color: '#94a3b8' }}>-</span>;
       if (!val) return <span style={{ color: '#64748b' }}>Belum Kembali</span>;
       const aktual = dayjs(val);
       return aktual.isValid() ? aktual.format(dateFormat) : '-';
@@ -100,7 +125,8 @@ const fields = {
     disableForForm: true,
     disableForUpdate: true,
     disableForRead: true,
-    customRender: (val) => {
+    customRender: (val, record) => {
+      if (record?.jenis_sirkulasi === 'Mutasi') return <span style={{ color: '#94a3b8' }}>-</span>;
       const n = Number(val || 1);
       return (
         <Tag color={n >= 3 ? '#cf1322' : n === 2 ? '#d48806' : '#0958d9'} style={{ margin: 0 }}>
@@ -116,6 +142,7 @@ const fields = {
     disableForUpdate: true,
     disableForRead: true,
     customRender: (_, record) => {
+      if (record?.jenis_sirkulasi === 'Mutasi') return <span style={{ color: '#94a3b8' }}>-</span>;
       const rencana = record?.tgl_kembali_rencana ? dayjs(record.tgl_kembali_rencana).startOf('day') : null;
       if (!record?.tgl_kembali_aktual) {
         if (rencana && rencana.isValid()) {
@@ -146,6 +173,10 @@ const fields = {
   status_pinjam: {
     type: 'selectWithTranslation',
     label: 'Status Sirkulasi',
+    labelByFeedback: {
+      Peminjaman: 'Status Peminjaman',
+      Mutasi: 'Status Mutasi',
+    },
     defaultValue: 'Menunggu Verifikasi',
     options: [
       { value: 'Menunggu Verifikasi', label: 'Menunggu Verifikasi', color: '#595959' },
@@ -153,6 +184,18 @@ const fields = {
       { value: 'Terlambat', label: 'Terlambat', color: '#cf1322' },
       { value: 'Selesai', label: 'Selesai / Kembali', color: '#389e0d' },
     ],
+    optionsByFeedback: {
+      Peminjaman: [
+        { value: 'Menunggu Verifikasi', label: 'Menunggu Verifikasi', color: '#595959' },
+        { value: 'Dipinjam', label: 'Dipinjam', color: '#0958d9' },
+        { value: 'Terlambat', label: 'Terlambat', color: '#cf1322' },
+        { value: 'Selesai', label: 'Selesai / Kembali', color: '#389e0d' },
+      ],
+      Mutasi: [
+        { value: 'Menunggu Verifikasi', label: 'Menunggu Verifikasi', color: '#595959' },
+        { value: 'Selesai', label: 'Selesai Mutasi', color: '#389e0d' },
+      ],
+    },
   },
   nama_petugas: {
     type: 'string',
@@ -161,7 +204,15 @@ const fields = {
     disableForUpdate: true,
     nowrap: true,
   },
-  keperluan_dinas: { type: 'textarea', label: 'Keperluan Dinas', disableForTable: true },
+  keperluan_dinas: {
+    type: 'textarea',
+    label: 'Keperluan Dinas',
+    labelByFeedback: {
+      Peminjaman: 'Keperluan Dinas',
+      Mutasi: 'Alasan / Keterangan Mutasi',
+    },
+    disableForTable: true,
+  },
 };
 
 function SirkulasiIsometricChart() {
@@ -169,7 +220,11 @@ function SirkulasiIsometricChart() {
   const items = Array.isArray(listResult?.items) ? listResult.items : [];
   const total = Math.max(1, items.length);
 
-  const countStatus = (s) => items.filter((i) => i.status_pinjam === s).length;
+  const effectiveStatus = (i) =>
+    i.jenis_sirkulasi === 'Mutasi' && i.status_pinjam !== 'Menunggu Verifikasi' && i.status_pinjam !== 'Ditolak'
+      ? 'Selesai'
+      : i.status_pinjam;
+  const countStatus = (s) => items.filter((i) => effectiveStatus(i) === s).length;
   const statusChartData = [
     {
       status: 'Menunggu',
@@ -209,7 +264,7 @@ function SirkulasiIsometricChart() {
   const rrCount = items.filter((i) => i.kondisi_keluar === 'RR').length;
 
   const freqMap = {};
-  items.forEach((i) => {
+  items.filter((i) => i.jenis_sirkulasi !== 'Mutasi').forEach((i) => {
     const k = i.kode_bmn || 'Lainnya';
     if (!freqMap[k]) {
       freqMap[k] = {
@@ -383,8 +438,8 @@ function SirkulasiFormWithRiskAlert({ fields, isUpdateForm = false, isSatker = f
           const isErr = res.result.severity === 'error';
           notification[isErr ? 'error' : 'warning']({
             message: isErr
-              ? `PERINGATAN KERAS: Aset ${res.result.aset?.kode_bmn} Bermasalah!`
-              : `Peringatan Dini: Aset ${res.result.aset?.kode_bmn} Dalam Pengawasan`,
+              ? `Perhatian: Aset ${res.result.aset?.kode_bmn} Perlu Dicek Kembali`
+              : `Catatan: Aset ${res.result.aset?.kode_bmn} Perlu Perhatian`,
             description: res.result.warnings[0],
             placement: 'topRight',
             duration: 6,
@@ -408,9 +463,9 @@ function SirkulasiFormWithRiskAlert({ fields, isUpdateForm = false, isSatker = f
           style={{ marginBottom: 16 }}
           message={
             riskInfo.severity === 'error'
-              ? `PERINGATAN KERAS: ${riskInfo.aset?.nama_perangkat} (${riskInfo.aset?.kode_bmn}) Bermasalah!`
+              ? `Perhatian: ${riskInfo.aset?.nama_perangkat} (${riskInfo.aset?.kode_bmn}) Perlu Dicek Kembali`
               : riskInfo.severity === 'warning'
-                ? `PERINGATAN DINI: ${riskInfo.aset?.nama_perangkat} (${riskInfo.aset?.kode_bmn}) Perlu Pengawasan`
+                ? `Catatan: ${riskInfo.aset?.nama_perangkat} (${riskInfo.aset?.kode_bmn}) Perlu Perhatian`
                 : `Status Aset Normal & Tersedia (${riskInfo.aset?.kode_bmn})`
           }
           description={
@@ -429,6 +484,26 @@ function SirkulasiFormWithRiskAlert({ fields, isUpdateForm = false, isSatker = f
       <DynamicForm fields={fields} isUpdateForm={isUpdateForm} />
     </>
   );
+}
+
+function buildDokumenSirkulasiUrl(id) {
+  const params = new URLSearchParams();
+  try {
+    const saved = JSON.parse(localStorage.getItem('sim_aset_bid_tik_settings') || '{}');
+    if (saved.nama_instansi) params.set('instansi', saved.nama_instansi);
+    if (saved.nama_satker) params.set('satker', saved.nama_satker);
+    if (saved.alamat_markas) params.set('alamat', saved.alamat_markas);
+    if (saved.jabatan_penandatangan) params.set('jabatan', saved.jabatan_penandatangan);
+    if (saved.pangkat_kabid) params.set('pangkat', saved.pangkat_kabid);
+    if (saved.nama_kabid || saved.nama_pangkat_kabid) {
+      params.set('nama', saved.nama_kabid || saved.nama_pangkat_kabid);
+    }
+    if (saved.nrp_kabid) params.set('nrp', saved.nrp_kabid);
+  } catch {
+    // ignore storage errors
+  }
+  const qs = params.toString();
+  return `${API_BASE_URL}sirkulasi/dokumen/${id}${qs ? `?${qs}` : ''}`;
 }
 
 const STATUS_TAG_COLORS = {
@@ -451,9 +526,10 @@ export default function SirkulasiPage() {
     if (!id) return;
     setVerifyingId(id);
     try {
+      const isMutasi = record?.jenis_sirkulasi === 'Mutasi';
       const res = await request.patch({
         entity: `sirkulasi/update/${id}`,
-        jsonData: { status_pinjam: 'Dipinjam' },
+        jsonData: { status_pinjam: isMutasi ? 'Selesai' : 'Dipinjam' },
       });
       if (res?.success) {
         dispatch(crud.list({ entity: 'sirkulasi' }));
@@ -479,13 +555,35 @@ export default function SirkulasiPage() {
           const id = record?.id_pinjam || record?._id;
           return (
             <Space size={6} wrap>
-              <Tag bordered={false} color={STATUS_TAG_COLORS[val] || '#595959'} style={{ margin: 0 }}>
-                {val === 'Selesai' ? 'Selesai / Kembali' : val || '-'}
+              <Tag
+                bordered={false}
+                color={
+                  record?.jenis_sirkulasi === 'Mutasi' && val !== 'Menunggu Verifikasi' && val !== 'Ditolak'
+                    ? '#389e0d'
+                    : STATUS_TAG_COLORS[val] || '#595959'
+                }
+                style={{ margin: 0 }}
+              >
+                {record?.jenis_sirkulasi === 'Mutasi'
+                  ? val === 'Menunggu Verifikasi' || val === 'Ditolak'
+                    ? val
+                    : 'Selesai Mutasi'
+                  : val === 'Selesai'
+                    ? 'Selesai / Kembali'
+                    : val || '-'}
               </Tag>
               {canVerify && val === 'Menunggu Verifikasi' && (
                 <Popconfirm
-                  title="Verifikasi pengajuan sirkulasi ini?"
-                  description="Status akan diubah menjadi Dipinjam dan aset ditandai Dipinjam."
+                  title={
+                    record?.jenis_sirkulasi === 'Mutasi'
+                      ? 'Verifikasi pengajuan mutasi ini?'
+                      : 'Verifikasi pengajuan peminjaman ini?'
+                  }
+                  description={
+                    record?.jenis_sirkulasi === 'Mutasi'
+                      ? 'Status akan diubah menjadi Selesai Mutasi.'
+                      : 'Status akan diubah menjadi Dipinjam dan aset ditandai Dipinjam.'
+                  }
                   okText="Ya, Verifikasi"
                   cancelText="Batal"
                   onConfirm={() => handleVerify(record)}
@@ -504,6 +602,31 @@ export default function SirkulasiPage() {
           );
         },
       },
+      dokumen: {
+        type: 'string',
+        label: 'Dokumen',
+        disableForForm: true,
+        disableForUpdate: true,
+        disableForRead: true,
+        customRender: (_, record) => {
+          const id = record?.id_pinjam || record?._id;
+          const st = record?.status_pinjam;
+          if (!id || st === 'Menunggu Verifikasi' || st === 'Ditolak') {
+            return <span style={{ color: '#94a3b8' }}>-</span>;
+          }
+          return (
+            <Button
+              size="small"
+              icon={<FileTextOutlined />}
+              onClick={() => window.open(buildDokumenSirkulasiUrl(id), '_blank', 'noopener,noreferrer')}
+            >
+              {record?.jenis_sirkulasi === 'Mutasi' || st === 'Selesai'
+                ? 'Unduh BAST'
+                : 'Unduh SPK'}
+            </Button>
+          );
+        },
+      },
     }),
     [isSatker, canVerify, verifyingId]
   );
@@ -512,12 +635,13 @@ export default function SirkulasiPage() {
     entity: 'sirkulasi',
     PANEL_TITLE: 'Sirkulasi & BAST Digital',
     DATATABLE_TITLE: 'Daftar Sirkulasi Peminjaman & Mutasi BMN',
-    ADD_NEW_ENTITY: 'Ajukan Sirkulasi',
+    ADD_NEW_ENTITY: 'Ajukan Sirkulasi Baru',
     ENTITY_NAME: 'sirkulasi',
     fields: scopedFields,
     searchConfig: {
-      displayLabels: ['no_bast', 'kode_bmn', 'peminjam_satker'],
-      searchFields: 'no_bast,no_surat_perintah,kode_bmn,peminjam_satker',
+      displayLabels: ['no_bast', 'jenis_sirkulasi', 'nama_perangkat', 'kode_bmn', 'peminjam_satker'],
+      searchFields: 'no_bast,no_surat_perintah,kode_bmn,peminjam_satker,jenis_sirkulasi,keperluan_dinas',
+      placeholder: 'Cari BAST, Sprin, Kode BMN, Perangkat, atau Personel...',
     },
     deleteModalLabels: ['no_bast'],
   };

@@ -17,7 +17,7 @@ const LAPORAN_LIST = [
   {
     jenis: 'pemeliharaan-qc',
     title: 'Laporan Pemeliharaan, SPK & Uji QC',
-    desc: 'Rekap tiket kerusakan, perbaikan vendor, hasil uji kelayakan teknis (status_qc), dan biaya servis (Rp).',
+    desc: 'Rekap tiket kerusakan, perbaikan vendor, hasil uji kelayakan teknis (QC), dan biaya servis (Rp).',
   },
   {
     jenis: 'audit-kmeans',

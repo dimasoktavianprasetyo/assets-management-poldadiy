@@ -408,7 +408,7 @@ router.get('/aset/risk-check', requireAuth, async (req, res) => {
     const servisUlangCnt = Number(qcRows[0]?.cnt || 0);
 
     const [lateRows] = await pool.query(
-      `SELECT COUNT(*) AS cnt FROM sirkulasi_peminjaman WHERE removed = 0 AND kode_bmn = ? AND status_pinjam = 'Terlambat'`,
+      `SELECT COUNT(*) AS cnt FROM sirkulasi_peminjaman WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' AND kode_bmn = ? AND status_pinjam = 'Terlambat'`,
       [kodeBmn]
     );
     const terlambatCnt = Number(lateRows[0]?.cnt || 0);
@@ -681,6 +681,239 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
 });
 
 // Laporan PDF Resmi (4 Jenis Laporan sesuai PRD berkop BID TIK Polda DIY)
+function numberToWordsId(n) {
+  const num = Math.floor(Math.abs(Number(n) || 0));
+  const satuan = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
+  if (num < 12) return satuan[num];
+  if (num < 20) return `${numberToWordsId(num - 10)} Belas`;
+  if (num < 100) return `${satuan[Math.floor(num / 10)]} Puluh${num % 10 ? ` ${satuan[num % 10]}` : ''}`;
+  if (num < 200) return `Seratus${num - 100 ? ` ${numberToWordsId(num - 100)}` : ''}`;
+  if (num < 1000) return `${satuan[Math.floor(num / 100)]} Ratus${num % 100 ? ` ${numberToWordsId(num % 100)}` : ''}`;
+  if (num < 2000) return `Seribu${num - 1000 ? ` ${numberToWordsId(num - 1000)}` : ''}`;
+  if (num < 1000000) return `${numberToWordsId(Math.floor(num / 1000))} Ribu${num % 1000 ? ` ${numberToWordsId(num % 1000)}` : ''}`;
+  return String(num);
+}
+
+router.get('/sirkulasi/dokumen/:id', async (req, res) => {
+  try {
+    const pool = await getPool();
+    const id = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT s.*, a.nama_perangkat, a.merk_tipe, a.nup, l.kode_ruangan, l.nama_ruangan
+       FROM sirkulasi_peminjaman s
+       LEFT JOIN aset_tik a ON s.kode_bmn = a.kode_bmn AND a.removed = 0
+       LEFT JOIN lokasi_penempatan l ON a.id_lokasi = l.id_lokasi
+       WHERE s.id_pinjam = ? AND s.removed = 0
+       GROUP BY s.id_pinjam LIMIT 1`,
+      [id]
+    );
+    if (!rows.length) {
+      return res.status(404).send('Data sirkulasi tidak ditemukan.');
+    }
+    const r = rows[0];
+    const [personelRows] = await pool.query(
+      'SELECT nama_lengkap, pangkat, nrp, jabatan, satker FROM personel WHERE nama_lengkap = ? AND removed = 0 LIMIT 1',
+      [r.peminjam_satker || '']
+    );
+    const p2 = personelRows[0] || {};
+
+    const esc = (s) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const isMutasi = r.jenis_sirkulasi === 'Mutasi';
+    const isSelesai = r.status_pinjam === 'Selesai';
+    const isSpk = !isMutasi && !isSelesai;
+
+    const docTitle = isMutasi
+      ? 'BERITA ACARA SERAH TERIMA MUTASI ASET TIK'
+      : isSelesai
+        ? 'BERITA ACARA SERAH TERIMA PENGEMBALIAN ASET TIK'
+        : 'SURAT PERINTAH KERJA (SPK) PEMINJAMAN ASET TIK';
+    const docShort = isMutasi
+      ? 'Berita Acara Serah Terima Mutasi Aset TIK'
+      : isSelesai
+        ? 'Berita Acara Serah Terima Pengembalian Aset TIK'
+        : 'Surat Perintah Kerja (SPK) Peminjaman Aset TIK';
+
+    const refDate = isSelesai && r.tgl_kembali_aktual ? new Date(r.tgl_kembali_aktual) : new Date(r.tgl_pinjam || Date.now());
+    const hariArr = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const bulanArr = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const hariStr = hariArr[refDate.getDay()];
+    const tglKata = numberToWordsId(refDate.getDate());
+    const bulanStr = bulanArr[refDate.getMonth()];
+    const tahunKata = numberToWordsId(refDate.getFullYear());
+    const tglSprin = r.tgl_pinjam ? new Date(r.tgl_pinjam).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+    const tglKembaliRencana = r.tgl_kembali_rencana ? new Date(r.tgl_kembali_rencana).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+    const lokasiStr = r.nama_ruangan ? `${r.kode_ruangan ? `${r.kode_ruangan} - ` : ''}${r.nama_ruangan}` : '-';
+
+    const rawInstansi = req.query.instansi === 'KEPOLISIAN DAERAH D.I. YOGYAKARTA' ? '' : req.query.instansi;
+    const kopInstansi = esc(rawInstansi || 'DAERAH ISTIMEWA YOGYAKARTA');
+    const kopSatker = esc(req.query.satker || 'BIDANG TEKNOLOGI INFORMASI DAN KOMUNIKASI (BID TIK)');
+    const kopAlamat = esc(req.query.alamat || 'Jl. Ringroad Utara, Condongcatur, Depok, Sleman, D.I. Yogyakarta 55283');
+    const p1Nama = esc(req.query.nama || 'Subbagrenmin / Pejabat Berwenang');
+    const p1Pangkat = esc(req.query.pangkat || '-');
+    const p1Nrp = esc(req.query.nrp || '-');
+    const p1Jabatan = esc(req.query.jabatan || 'Kepala Bidang TIK Polda D.I. Yogyakarta');
+
+    const p2Nama = esc(p2.nama_lengkap || r.peminjam_satker || '-');
+    const p2PangkatNrp = p2.pangkat || p2.nrp ? `${esc(p2.pangkat || '-')}${p2.nrp ? ` / ${esc(p2.nrp)}` : ''}` : '-';
+    const p2Jabatan = esc(p2.jabatan || p2.satker || 'Satker / Personel Pengguna');
+
+    const loadLogo = (filename) => {
+      try {
+        const p = require('path').join(__dirname, '../../../frontend/public', filename);
+        const buf = require('fs').readFileSync(p);
+        return `data:image/png;base64,${buf.toString('base64')}`;
+      } catch {
+        return '';
+      }
+    };
+    const logoPolda = loadLogo('Lambang_Polda_DIY.png');
+    const logoTik = loadLogo('TIK_POLRI.png');
+
+    const nomorSurat = esc(r.no_bast || r.no_surat_perintah || `-`);
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>${docTitle} - ${nomorSurat}</title>
+<style>
+  @page { size: A4 portrait; margin: 16mm 18mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12px; line-height: 1.55; margin: 0; padding: 20px 28px; }
+  .kop { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px double #111; padding-bottom: 10px; margin-bottom: 18px; }
+  .kop img { width: 58px; height: 58px; object-fit: contain; }
+  .kop-text { text-align: center; flex: 1; padding: 0 12px; }
+  .kop-text .inst { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kop-text .sat { font-size: 13.5px; font-weight: 700; text-transform: uppercase; margin-top: 1px; }
+  .kop-text .alm { font-size: 10.5px; color: #333; margin-top: 3px; }
+  .judul { text-align: center; margin: 14px 0 18px; }
+  .judul h2 { margin: 0; font-size: 13.5px; text-decoration: underline; letter-spacing: 0.4px; }
+  .judul .no { font-size: 12px; margin-top: 3px; }
+  table.meta { width: 100%; border-collapse: collapse; margin: 6px 0 10px 18px; }
+  table.meta td { padding: 2px 4px; vertical-align: top; }
+  table.meta td.lbl { width: 140px; }
+  table.meta td.sep { width: 14px; }
+  p { text-align: justify; margin: 8px 0; }
+  ol.isi { padding-left: 20px; margin: 8px 0; }
+  ol.isi li { margin-bottom: 8px; }
+  .ttd-grid { display: flex; justify-content: space-between; margin-top: 34px; page-break-inside: avoid; }
+  .ttd-col { width: 44%; text-align: center; }
+  .ttd-space { height: 64px; }
+  .ttd-name { display: inline-block; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 3px; font-weight: 700; }
+  .print-btn { position: fixed; top: 12px; right: 16px; background: #0f766e; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  @media print { .print-btn { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">Cetak / Unduh PDF</button>
+  <div class="kop">
+    ${logoPolda ? `<img src="${logoPolda}" alt="Polda DIY" />` : '<div style="width:58px"></div>'}
+    <div class="kop-text">
+      <div class="inst">KEPOLISIAN NEGARA REPUBLIK INDONESIA</div>
+      <div class="inst">${kopInstansi}</div>
+      <div class="sat">${kopSatker}</div>
+      <div class="alm">${kopAlamat}</div>
+    </div>
+    ${logoTik ? `<img src="${logoTik}" alt="TIK Polri" />` : '<div style="width:58px"></div>'}
+  </div>
+
+  <div class="judul">
+    <h2>${docTitle}</h2>
+    <div class="no">Nomor : ${nomorSurat}</div>
+  </div>
+
+  <p style="text-indent:28px;">
+    Pada hari ini <strong>${hariStr}</strong> tanggal <strong>${tglKata}</strong> Bulan <strong>${bulanStr}</strong> Tahun <strong>${tahunKata}</strong> bahwa yang bertandatangan di bawah ini masing-masing :
+  </p>
+
+  <table class="meta">
+    <tr><td class="lbl">Nama</td><td class="sep">:</td><td><strong>${p1Nama}</strong></td></tr>
+    <tr><td class="lbl">Pangkat / NRP</td><td class="sep">:</td><td>${p1Pangkat}${p1Nrp && p1Nrp !== '-' ? ` / ${p1Nrp}` : ''}</td></tr>
+    <tr><td class="lbl">Jabatan</td><td class="sep">:</td><td>${p1Jabatan}</td></tr>
+  </table>
+  <p style="margin-top:2px;">Selanjutnya disebut sebagai <strong>PIHAK KESATU</strong></p>
+
+  <table class="meta">
+    <tr><td class="lbl">Nama</td><td class="sep">:</td><td><strong>${p2Nama}</strong></td></tr>
+    <tr><td class="lbl">Pangkat / NRP</td><td class="sep">:</td><td>${p2PangkatNrp}</td></tr>
+    <tr><td class="lbl">Jabatan / Satker</td><td class="sep">:</td><td>${p2Jabatan}</td></tr>
+  </table>
+  <p style="margin-top:2px;">Selanjutnya disebut sebagai <strong>PIHAK KEDUA</strong></p>
+
+  <p style="text-indent:28px;">
+    ${isSpk
+      ? `Berdasarkan Surat Perintah Nomor : <strong>${esc(r.no_surat_perintah || '-')}</strong>, tanggal <strong>${tglSprin}</strong>, tentang Peminjaman Operasional Perangkat TIK pada BID TIK Polda D.I. Yogyakarta, dengan ini <strong>PIHAK KESATU</strong> memberikan izin pinjam pakai perangkat dinas kepada <strong>PIHAK KEDUA</strong> dengan ketentuan sebagai berikut :`
+      : `Berdasarkan Surat Perintah Nomor : <strong>${esc(r.no_surat_perintah || '-')}</strong>, tanggal <strong>${tglSprin}</strong>, tentang ${isMutasi ? 'Mutasi Penempatan Perangkat TIK' : 'Pengembalian Perangkat TIK'} pada BID TIK Polda D.I. Yogyakarta, dengan ini telah melaksanakan serah terima perangkat sebagai berikut :`}
+  </p>
+
+  <ol class="isi">
+    <li>
+      ${isSpk
+        ? 'Rincian perangkat TIK yang dipinjamkan kepada <strong>PIHAK KEDUA</strong> :'
+        : isSelesai
+          ? '<strong>PIHAK KEDUA</strong> telah menyerahkan kembali kepada <strong>PIHAK KESATU</strong> :'
+          : '<strong>PIHAK KESATU</strong> telah menyerahkan kepada <strong>PIHAK KEDUA</strong> :'}
+      <table class="meta" style="margin-left:0;">
+        <tr><td class="lbl">Kode BMN</td><td class="sep">:</td><td>${esc(r.kode_bmn || '-')}</td></tr>
+        <tr><td class="lbl">Nama Perangkat</td><td class="sep">:</td><td>${esc(r.nama_perangkat || '-')}</td></tr>
+        <tr><td class="lbl">Merk / Tipe</td><td class="sep">:</td><td>${esc(r.merk_tipe || '-')}</td></tr>
+        <tr><td class="lbl">${isSpk ? 'Kondisi Saat Dipinjam' : 'Kondisi Perangkat'}</td><td class="sep">:</td><td>${esc(isSelesai ? r.kondisi_kembali || r.kondisi_keluar || 'Baik' : r.kondisi_keluar || 'Baik')}</td></tr>
+        ${isMutasi ? `<tr><td class="lbl">Lokasi Penempatan</td><td class="sep">:</td><td>${esc(lokasiStr)}</td></tr>` : ''}
+        ${isSpk ? `<tr><td class="lbl">Batas Kembali</td><td class="sep">:</td><td><strong>${tglKembaliRencana}</strong></td></tr>` : ''}
+        <tr><td class="lbl">${isSpk ? 'Keperluan Dinas' : 'Keterangan'}</td><td class="sep">:</td><td>${esc(r.keperluan_dinas || '-')}</td></tr>
+      </table>
+    </li>
+    ${isSpk
+      ? `<li><strong>Kewajiban Pemeliharaan dan Pengamanan:</strong> <strong>PIHAK KEDUA</strong> wajib mempergunakan perangkat semata-mata untuk kepentingan dinas sesuai tugas dan fungsi kesatuan, menjaga keamanan fisik maupun fungsi operasional perangkat, serta dilarang memindahtangankan, meminjamkan kembali kepada pihak lain, membongkar, atau mengubah konfigurasi teknis perangkat tanpa izin tertulis dari <strong>PIHAK KESATU</strong>.</li>
+    <li><strong>Batas Waktu dan Konsekuensi Keterlambatan:</strong> <strong>PIHAK KEDUA</strong> wajib mengembalikan perangkat dalam keadaan lengkap beserta seluruh kelengkapan pendukungnya selambat-lambatnya pada tanggal <strong>${tglKembaliRencana}</strong>. Apabila terjadi keterlambatan pengembalian tanpa pemberitahuan atau surat perpanjangan resmi, keterlambatan tersebut akan tercatat secara otomatis pada sistem pengawasan SIM-ASET BID TIK Polda D.I. Yogyakarta sebagai bahan evaluasi dan pengawasan internal.</li>
+    <li><strong>Pelaporan Kerusakan atau Kehilangan:</strong> Apabila selama masa peminjaman terjadi gangguan teknis, kerusakan ringan maupun berat, atau kehilangan perangkat, <strong>PIHAK KEDUA</strong> wajib segera melaporkan kepada BID TIK Polda D.I. Yogyakarta untuk dilakukan pemeriksaan fisik, pencatatan tiket pemeliharaan, serta tindak lanjut penyelesaian sesuai ketentuan pengelolaan Barang Milik Negara (BMN) yang berlaku.</li>`
+      : `<li>
+      <strong>Verifikasi Kondisi dan Kelengkapan:</strong> ${isSelesai
+        ? '<strong>PIHAK KESATU</strong> telah melakukan pemeriksaan fisik serta fungsional atas perangkat yang diserahkan kembali oleh <strong>PIHAK KEDUA</strong>, dan menyatakan menerima kembali perangkat tersebut dalam keadaan lengkap sesuai kondisi yang tercantum di atas.'
+        : '<strong>PIHAK KEDUA</strong> telah melakukan pemeriksaan fisik serta fungsional atas perangkat yang diserahkan oleh <strong>PIHAK KESATU</strong>, dan menyatakan menerima perangkat tersebut dalam keadaan lengkap dan baik sesuai kondisi yang tercantum di atas.'}
+    </li>
+    <li>
+      <strong>Pencatatan dan Pertanggungjawaban:</strong> Sejak ditandatanganinya ${docShort} ini, tanggung jawab pengamanan, pemeliharaan, pemanfaatan, serta pelaporan kondisi perangkat ${isSelesai ? 'kembali sepenuhnya berada pada pengelolaan inventaris BID TIK Polda D.I. Yogyakarta' : 'beralih sepenuhnya kepada <strong>PIHAK KEDUA</strong> sesuai penempatan yang ditetapkan'}, dan transaksi ini tercatat secara sah pada Sistem Informasi Manajemen Aset (SIM-ASET) BID TIK Polda D.I. Yogyakarta.
+    </li>`}
+  </ol>
+
+  <p style="text-indent:28px;">
+    ${isSpk
+      ? `Demikian ${docShort} ini diterbitkan dengan sebenar-benarnya sebagai dasar izin peminjaman dan pengawasan aset dinas di lingkungan Polda D.I. Yogyakarta, untuk dilaksanakan dengan penuh rasa tanggung jawab dan dipergunakan sebagaimana mestinya. Apabila di kemudian hari terdapat perubahan kebutuhan atau ketentuan dinas, akan dilakukan penyesuaian sesuai prosedur yang berlaku.`
+      : `Demikian ${docShort} ini dibuat dengan sebenar-benarnya dalam rangkap sebagaimana mestinya dan ditandatangani oleh kedua belah pihak tanpa adanya paksaan dari pihak mana pun, untuk dipergunakan sebagai bukti sah tertib administrasi, akuntabilitas pengelolaan, serta pengawasan Barang Milik Negara (BMN) di lingkungan BID TIK Polda D.I. Yogyakarta.`}
+  </p>
+
+  <div class="ttd-grid">
+    <div class="ttd-col">
+      <div><strong>PIHAK KEDUA</strong></div>
+      <div>${p2Jabatan}</div>
+      <div class="ttd-space"></div>
+      <div><span class="ttd-name">${p2Nama}</span></div>
+      ${p2PangkatNrp !== '-' ? `<div style="font-size:11px;">${p2PangkatNrp}</div>` : ''}
+    </div>
+    <div class="ttd-col">
+      <div><strong>PIHAK KESATU</strong></div>
+      <div>${p1Jabatan}</div>
+      <div class="ttd-space"></div>
+      <div><span class="ttd-name">${p1Nama}</span></div>
+      ${p1Pangkat !== '-' ? `<div style="font-size:11px;">${p1Pangkat}</div>` : ''}
+      ${p1Nrp !== '-' ? `<div style="font-size:11px;">NRP ${p1Nrp}</div>` : ''}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err) {
+    return res.status(500).send(err.message || 'Gagal memuat dokumen');
+  }
+});
+
 router.get('/laporan/pdf/:jenis', async (req, res) => {
   try {
     const pool = await getPool();
@@ -692,9 +925,77 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
 
     if (jenis === 'sirkulasi-mutasi') {
       judul = 'Laporan Sirkulasi Peminjaman & Mutasi BMN';
-      const [rows] = await pool.query('SELECT * FROM sirkulasi_peminjaman WHERE removed = 0 ORDER BY id_pinjam DESC');
-      thead = '<tr><th>No</th><th>No. BAST</th><th>Jenis</th><th>No. Sprin</th><th>Kode BMN</th><th>Peminjam / Satker</th><th>Tgl Pinjam</th><th>Status</th></tr>';
-      tbody = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.no_bast}</td><td>${r.jenis_sirkulasi}</td><td>${r.no_surat_perintah}</td><td>${r.kode_bmn || '-'}</td><td>${r.peminjam_satker || '-'}</td><td>${new Date(r.tgl_pinjam).toLocaleDateString('id-ID')}</td><td>${r.status_pinjam}</td></tr>`).join('');
+      const [rows] = await pool.query(
+        `SELECT s.*, l.nama_ruangan AS lokasi_tujuan_nama, l.kode_ruangan AS lokasi_tujuan_kode
+         FROM sirkulasi_peminjaman s
+         LEFT JOIN aset_tik a ON s.kode_bmn = a.kode_bmn AND a.removed = 0
+         LEFT JOIN lokasi_penempatan l ON a.id_lokasi = l.id_lokasi
+         WHERE s.removed = 0
+         GROUP BY s.id_pinjam
+         ORDER BY s.id_pinjam DESC`
+      );
+      const [personelRows] = await pool.query('SELECT nama_lengkap, satker FROM personel WHERE removed = 0');
+      const personelSatkerMap = Object.fromEntries(
+        personelRows.map((p) => [String(p.nama_lengkap || '').trim().toLowerCase(), p.satker])
+      );
+      const formatPeminjam = (nama) => {
+        if (!nama) return '-';
+        const satker = personelSatkerMap[String(nama).trim().toLowerCase()];
+        return satker ? `${nama}<br/><small style="color:#555;">Satker: ${satker}</small>` : nama;
+      };
+
+      const pinjamRows = rows.filter((r) => r.jenis_sirkulasi !== 'Mutasi');
+      const mutasiRows = rows.filter((r) => r.jenis_sirkulasi === 'Mutasi');
+
+      const formatKetPinjam = (r) => {
+        if (!r.tgl_kembali_rencana) return '-';
+        const rencana = new Date(r.tgl_kembali_rencana);
+        rencana.setHours(0, 0, 0, 0);
+        if (r.tgl_kembali_aktual) {
+          const aktual = new Date(r.tgl_kembali_aktual);
+          aktual.setHours(0, 0, 0, 0);
+          const diff = Math.round((aktual - rencana) / 86400000);
+          if (diff < 0) return `Lebih cepat ${Math.abs(diff)} hari`;
+          if (diff === 0) return 'Tepat waktu';
+          return `Terlambat ${diff} hari`;
+        }
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const overdue = Math.round((today - rencana) / 86400000);
+        return overdue > 0 ? `Terlambat ${overdue} hari (belum kembali)` : 'Dalam masa pinjam';
+      };
+
+      const pinjamHtml = pinjamRows.length
+        ? pinjamRows
+            .map(
+              (r, i) =>
+                `<tr><td>${i + 1}</td><td>${r.no_bast}</td><td>${r.no_surat_perintah}</td><td>${r.kode_bmn || '-'}</td><td>${formatPeminjam(r.peminjam_satker)}</td><td class="nowrap">${new Date(r.tgl_pinjam).toLocaleDateString('id-ID')}</td><td class="nowrap">${r.tgl_kembali_rencana ? new Date(r.tgl_kembali_rencana).toLocaleDateString('id-ID') : '-'}</td><td class="nowrap">${r.tgl_kembali_aktual ? new Date(r.tgl_kembali_aktual).toLocaleDateString('id-ID') : '-'}</td><td>${r.status_pinjam}</td><td>${formatKetPinjam(r)}</td></tr>`
+            )
+            .join('')
+        : '<tr><td colspan="10" style="text-align:center;">Tidak ada data peminjaman</td></tr>';
+
+      const mutasiHtml = mutasiRows.length
+        ? mutasiRows
+            .map((r, i) => {
+              const statusMutasi =
+                r.status_pinjam === 'Menunggu Verifikasi' || r.status_pinjam === 'Ditolak'
+                  ? r.status_pinjam
+                  : 'Selesai Mutasi';
+              const ruang = r.lokasi_tujuan_nama
+                ? `${r.lokasi_tujuan_kode ? `${r.lokasi_tujuan_kode} - ` : ''}${r.lokasi_tujuan_nama}`
+                : '-';
+              return `<tr><td>${i + 1}</td><td>${r.no_bast}</td><td>${r.no_surat_perintah}</td><td>${r.kode_bmn || '-'}</td><td>${formatPeminjam(r.peminjam_satker)}</td><td>${ruang}</td><td class="nowrap">${new Date(r.tgl_pinjam).toLocaleDateString('id-ID')}</td><td>${statusMutasi}</td></tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="8" style="text-align:center;">Tidak ada data mutasi</td></tr>';
+
+      customBodyHtml = `
+        <h4>1. Daftar Peminjaman Operasional Aset TIK</h4>
+        <p style="font-size:11px;color:#444;margin:4px 0 8px;"><em>Peminjaman adalah penggunaan sementara perangkat TIK oleh Satker/Personel berdasarkan Surat Perintah dengan batas waktu pengembalian.</em></p>
+        <table><thead><tr><th>No</th><th>No. BAST</th><th>No. Sprin</th><th>Kode BMN</th><th>Peminjam / Satker</th><th>Tgl Pinjam</th><th>Rencana Kembali</th><th>Kembali Aktual</th><th>Status</th><th>Keterangan</th></tr></thead><tbody>${pinjamHtml}</tbody></table>
+        <h4 style="margin-top:18px;">2. Daftar Mutasi Penempatan Aset TIK</h4>
+        <p style="font-size:11px;color:#444;margin:4px 0 8px;"><em>Mutasi adalah pemindahan hak penguasaan dan/atau lokasi penempatan perangkat TIK antar Satker atau ruangan secara permanen.</em></p>
+        <table><thead><tr><th>No</th><th>No. BAST</th><th>No. Sprin</th><th>Kode BMN</th><th>Penerima / Satker</th><th>Ruangan Tujuan</th><th>Tgl Mutasi</th><th>Status</th></tr></thead><tbody>${mutasiHtml}</tbody></table>`;
     } else if (jenis === 'pemeliharaan-qc') {
       judul = 'Laporan Pemeliharaan, SPK & Uji Kelayakan Teknis (QC)';
       const [rows] = await pool.query('SELECT * FROM pemeliharaan_aset WHERE removed = 0 ORDER BY id_servis DESC');
@@ -744,20 +1045,51 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         <h4>4. Daftar Vendor Pelaksana</h4>
         <table><thead><tr><th>No</th><th>Nama Vendor</th><th>NPWP</th><th>Telepon</th><th>Status</th></tr></thead><tbody>${vendorHtml}</tbody></table>`;
     } else {
-      judul = 'Laporan Inventaris & Depresiasi Aset TIK (BMN)';
-      const [assets] = await pool.query('SELECT * FROM aset_tik WHERE removed = 0');
-      thead = '<tr><th>No</th><th>Kode BMN</th><th>Nama Perangkat</th><th>Merk/Tipe</th><th>Nilai Perolehan</th><th>Nilai Buku</th><th>Kondisi</th><th>Status</th></tr>';
+      const targetYear = Number(req.query.tahun) || new Date().getFullYear();
+      judul = `Laporan Inventaris & Depresiasi Aset TIK (BMN) - Tahun ${targetYear}`;
+      const [assets] = await pool.query(
+        'SELECT a.*, l.nama_ruangan AS nama_lokasi FROM aset_tik a LEFT JOIN lokasi_penempatan l ON a.id_lokasi = l.id_lokasi WHERE a.removed = 0'
+      );
+      thead = '<tr><th>No</th><th>Kode BMN</th><th>Nama Perangkat</th><th>Merk/Tipe</th><th>Lokasi (DIR)</th><th>Tgl Perolehan</th><th>Masa Manfaat</th><th>Nilai Perolehan</th><th>Penyusutan/Thn</th><th>Akum. Penyusutan</th><th>Nilai Buku</th><th>Kondisi</th><th>Status</th></tr>';
+      let sumAcq = 0;
+      let sumAnnual = 0;
+      let sumAccum = 0;
+      let sumBook = 0;
       tbody = assets
         .map((a, idx) => {
-          const { bookValue } = computeBookValue(a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan);
+          const acq = Number(a.nilai_perolehan || 0);
+          const usefulLife = Math.max(1, Number(a.masa_manfaat_thn || 5));
+          const acqYear = a.tgl_perolehan ? new Date(a.tgl_perolehan).getFullYear() : targetYear;
+          const elapsed = Math.max(0, targetYear - acqYear);
+          const annualDep = Math.round(acq / usefulLife);
+          const book = Math.max(0, Math.round(acq - (acq / usefulLife) * elapsed));
+          const accumDep = Math.max(0, acq - book);
+          sumAcq += acq;
+          sumAnnual += annualDep;
+          sumAccum += accumDep;
+          sumBook += book;
+          const tglStr = a.tgl_perolehan ? new Date(a.tgl_perolehan).toLocaleDateString('id-ID') : '-';
           return `<tr>
             <td>${idx + 1}</td><td>${a.kode_bmn}</td><td>${a.nama_perangkat}</td><td>${a.merk_tipe}</td>
-            <td class="nowrap">Rp ${Number(a.nilai_perolehan).toLocaleString('id-ID')}</td>
-            <td class="nowrap">Rp ${Math.round(bookValue).toLocaleString('id-ID')}</td>
+            <td>${a.nama_lokasi || '-'}</td>
+            <td class="nowrap">${tglStr}</td>
+            <td class="nowrap">${a.masa_manfaat_thn || '-'} Thn</td>
+            <td class="nowrap">Rp ${acq.toLocaleString('id-ID')}</td>
+            <td class="nowrap">Rp ${annualDep.toLocaleString('id-ID')}</td>
+            <td class="nowrap">Rp ${accumDep.toLocaleString('id-ID')}</td>
+            <td class="nowrap">Rp ${book.toLocaleString('id-ID')}</td>
             <td>${a.kondisi}</td><td>${a.status_operasional}</td>
           </tr>`;
         })
         .join('');
+      tbody += `<tr style="font-weight:bold;background:#f5f5f5;">
+        <td colspan="7" style="text-align:right;">TOTAL (${assets.length} Aset)</td>
+        <td class="nowrap">Rp ${sumAcq.toLocaleString('id-ID')}</td>
+        <td class="nowrap">Rp ${sumAnnual.toLocaleString('id-ID')}</td>
+        <td class="nowrap">Rp ${sumAccum.toLocaleString('id-ID')}</td>
+        <td class="nowrap">Rp ${sumBook.toLocaleString('id-ID')}</td>
+        <td colspan="2"></td>
+      </tr>`;
     }
 
     const now = new Date();
@@ -804,7 +1136,8 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-    const kopInstansi = escHtml(req.query.instansi || 'KEPOLISIAN DAERAH D.I. YOGYAKARTA');
+    const rawInstansi = req.query.instansi === 'KEPOLISIAN DAERAH D.I. YOGYAKARTA' ? '' : req.query.instansi;
+    const kopInstansi = escHtml(rawInstansi || 'DAERAH ISTIMEWA YOGYAKARTA');
     const kopSatker = escHtml(req.query.satker || 'BIDANG TEKNOLOGI INFORMASI DAN KOMUNIKASI (BID TIK)');
     const kopAlamat = escHtml(req.query.alamat || 'Jl. Ringroad Utara, Condongcatur, Depok, Sleman, D.I. Yogyakarta 55283');
     const jabatanTtd = escHtml(req.query.jabatan || 'Kepala Bidang TIK Polda D.I. Yogyakarta');
@@ -860,19 +1193,30 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         <div class="nomor">Nomor: ${noLaporan}</div>
       </div>
       <div class="doc-desc">${docDesc}</div>
-      <div class="meta">
-        <div><strong>Dicetak pada:</strong> ${tglCetak} · ${jamCetak}</div>
-        <div><strong>Status Dokumen:</strong> Resmi Internal</div>
+      <div style="margin:10px 0 12px;font-size:11.5px;line-height:1.5;">
+        <strong>Menimbang:</strong> Bahwa dalam rangka menjamin tertib administrasi, akuntabilitas pengelolaan, serta pengawasan Barang Milik Negara (BMN) pada Bidang Teknologi Informasi dan Komunikasi (BID TIK) Polda D.I. Yogyakarta, dipandang perlu menyusun dan menetapkan laporan resmi hasil pengelolaan aset TIK.
+        <br/><br/>
+        <strong>Dasar:</strong>
+        <ol style="margin:4px 0 8px 18px;padding:0;">
+          <li>Peraturan Pemerintah Nomor 27 Tahun 2014 tentang Pengelolaan Barang Milik Negara/Daerah sebagaimana telah diubah dengan PP Nomor 28 Tahun 2020.</li>
+          <li>Peraturan Kepolisian Negara Republik Indonesia tentang Tata Kelola Teknologi Informasi dan Komunikasi serta Pengawasan Internal di Lingkungan Polri.</li>
+          <li>Hasil pencatatan, verifikasi operasional, dan rekapitulasi data pada Sistem Informasi Manajemen Aset (SIM-ASET) BID TIK Polda D.I. Yogyakarta.</li>
+        </ol>
+        <strong>Memutuskan / Menetapkan:</strong> Mengesahkan data dan rincian laporan sebagaimana tercantum pada tabel di bawah ini sebagai dokumen resmi pertanggungjawaban administrasi dan pengawasan aset TIK di lingkungan BID TIK Polda D.I. Yogyakarta.
       </div>
       ${customBodyHtml || `<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`}
+      <p style="margin-top:16px;font-size:11.5px;line-height:1.6;text-align:justify;">
+        Demikian laporan ini dibuat dengan sebenar-benarnya berdasarkan data operasional yang tercatat pada Sistem Informasi Manajemen Aset &amp; Inventaris BMN (SIM-ASET) Bidang Teknologi Informasi dan Komunikasi (BID TIK) Polda D.I. Yogyakarta, untuk dipergunakan sebagaimana mestinya sebagai bahan pertanggungjawaban administrasi, evaluasi manajerial, serta pengawasan internal di lingkungan Polda D.I. Yogyakarta. Apabila di kemudian hari ditemukan kekeliruan atau perubahan data, akan dilakukan penyesuaian dan perbaikan sebagaimana mestinya sesuai ketentuan yang berlaku.
+      </p>
       <div class="ttd-wrap">
         <div class="ttd-box">
           <div>Yogyakarta, ${tglTtd}</div>
           <div><strong>Mengetahui,</strong></div>
           <div><strong>${jabatanTtd}</strong></div>
           <div class="ttd-space"></div>
-          <div style="border-top:1px solid #333;padding-top:4px;font-weight:700">${namaTtd}</div>
-          ${pangkatNrpLine ? `<div style="font-size:11px;color:#333;margin-top:2px">${pangkatNrpLine}</div>` : ''}
+          <div><span style="display:inline-block;border-bottom:1px solid #333;padding-bottom:5px;margin-bottom:4px;font-weight:700">${namaTtd}</span></div>
+          ${pangkatTtd ? `<div style="font-size:11px;color:#333;margin-top:3px">${pangkatTtd}</div>` : ''}
+          ${nrpTtd ? `<div style="font-size:11px;color:#333;margin-top:1px">NRP ${nrpTtd}</div>` : ''}
         </div>
       </div>
       <div class="doc-footer">
@@ -1060,13 +1404,14 @@ router.get('/notifications', requireAuth, async (req, res) => {
 
     if (['admin_subbagrenmin', 'operator_teknisi'].includes(role)) {
       const [sirkRows] = await pool.query(
-        `SELECT id_pinjam, no_bast, kode_bmn, peminjam_satker, status_pinjam, tgl_kembali_rencana,
+        `SELECT id_pinjam, no_bast, kode_bmn, peminjam_satker, status_pinjam, jenis_sirkulasi, tgl_kembali_rencana,
                 DATEDIFF(CURDATE(), tgl_kembali_rencana) AS diff_hari, created_at
          FROM sirkulasi_peminjaman
          WHERE removed = 0
            AND (
-             status_pinjam IN ('Menunggu Verifikasi', 'Terlambat')
-             OR (status_pinjam = 'Dipinjam' AND tgl_kembali_rencana IS NOT NULL AND tgl_kembali_rencana <= DATE_ADD(CURDATE(), INTERVAL 3 DAY))
+             status_pinjam = 'Menunggu Verifikasi'
+             OR (jenis_sirkulasi = 'Peminjaman' AND status_pinjam = 'Terlambat')
+             OR (jenis_sirkulasi = 'Peminjaman' AND status_pinjam = 'Dipinjam' AND tgl_kembali_rencana IS NOT NULL AND tgl_kembali_rencana <= DATE_ADD(CURDATE(), INTERVAL 3 DAY))
            )
          ORDER BY id_pinjam DESC LIMIT 10`
       );
@@ -1137,10 +1482,10 @@ router.get('/notifications', requireAuth, async (req, res) => {
 
     if (role === 'satker') {
       const [sirkRows] = await pool.query(
-        `SELECT id_pinjam, no_bast, kode_bmn, status_pinjam, tgl_kembali_rencana,
+        `SELECT id_pinjam, no_bast, kode_bmn, status_pinjam, jenis_sirkulasi, tgl_kembali_rencana,
                 DATEDIFF(CURDATE(), tgl_kembali_rencana) AS diff_hari, created_at
          FROM sirkulasi_peminjaman
-         WHERE removed = 0 AND status_pinjam IN ('Menunggu Verifikasi', 'Dipinjam', 'Terlambat')
+         WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' AND status_pinjam IN ('Menunggu Verifikasi', 'Dipinjam', 'Terlambat')
          ORDER BY id_pinjam DESC LIMIT 10`
       );
       sirkRows.forEach((r) => {
@@ -1265,7 +1610,7 @@ router.get('/notifications', requireAuth, async (req, res) => {
       const [lateRows] = await pool.query(
         `SELECT id_pinjam, no_bast, kode_bmn, created_at
          FROM sirkulasi_peminjaman
-         WHERE removed = 0 AND status_pinjam = 'Terlambat'
+         WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' AND status_pinjam = 'Terlambat'
          ORDER BY id_pinjam DESC LIMIT 6`
       );
       lateRows.forEach((r) => {

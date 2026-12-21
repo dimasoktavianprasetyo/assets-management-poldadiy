@@ -17,7 +17,7 @@
 
 ## Gambaran Umum Sistem
 
-**SIM-ASET BID TIK POLDA DIY** adalah sistem informasi berbasis web yang dirancang untuk mengelola siklus hidup **Barang Milik Negara (BMN)** berupa perangkat Teknologi Informasi dan Komunikasi (seperti server, router, switch, firewall, radio HT, dan perangkat kerja operasional), sekaligus mendukung **audit forensik dan deteksi dini indikasi kecurangan (*fraud*)** secara otomatis.
+**SIM-ASET BID TIK POLDA DIY** adalah sistem informasi berbasis web yang dirancang untuk mengelola siklus hidup **Barang Milik Negara (BMN)** berupa perangkat Teknologi Informasi dan Komunikasi (seperti server, router, switch, firewall, radio HT, dan perangkat kerja operasional), sekaligus mendukung **audit internal (*internal audit support*) dan deteksi dini indikasi kecurangan (*fraud*)** secara otomatis.
 
 Dari sisi arsitektur dasar, proyek ini menggunakan repositori sumber terbuka [IDURAR ERP/CRM](https://github.com/idurar/idurar-erp-crm) sebagai *base template* (*clone*) untuk struktur antarmuka pengguna (*frontend*) dan kerangka format *backend*, yang kemudian disesuaikan serta dikembangkan lebih lanjut untuk kebutuhan pengelolaan aset BMN, pelaporan resmi, dan analitik *K-Means Clustering*.
 
@@ -54,11 +54,11 @@ Seluruh artefak referensi pelatihan dan pengujian algoritma *K-Means Clustering*
 
 - **Dashboard Eksekutif BMN:** Ringkasan KPI aset, sebaran klaster K-Means, kurva Elbow (`K=1..8`), tren biaya pemeliharaan vs depresiasi, proyeksi nilai buku 12 bulan (`±10%`), bubble chart nilai aset vs biaya servis, dan daftar *Early Warning* terbaru.
 - **Master Data BMN & Aset TIK:** Pengelolaan Satker, Personel, Kategori Aset, Lokasi Penempatan (DIR), Vendor Pelaksana, serta inventaris perangkat TIK dengan perhitungan nilai buku otomatis.
-- **Sirkulasi & BAST Digital:** Pengajuan peminjaman/mutasi dengan pencarian aset dan personel langsung dari database, validasi ketersediaan unit (`Tersedia` / `Dipinjam`), penomoran `BAST/TIK/...` otomatis, serta pemantauan keterlambatan pengembalian.
-- **Pemeliharaan, SPK & Uji QC:** Pencatatan tiket servis (`TIK-...`) dan `SPK/TIK/...` otomatis, pencatatan hasil uji kelayakan teknis (QC), serta verifikasi biaya pemeliharaan.
+- **Sirkulasi & BAST Digital:** Pemisahan alur **Peminjaman** vs **Mutasi Penempatan** dengan filter aset `Tersedia`, validasi RBAC Satker, penomoran `BAST/TIK/...` otomatis, pemantauan keterlambatan pengembalian (khusus Peminjaman), serta unduh dokumen resmi **BAST Pinjam Pakai**, **BAST Pengembalian**, dan **BAST Mutasi**.
+- **Pemeliharaan, SPK & Uji QC:** Mendukung 2 jalur (**Internal / Mandiri** oleh teknisi & **Eksternal / Vendor Rekanan** dengan eskalasi dan auto-`SPK/TIK/...`), pencatatan hasil uji kelayakan teknis (QC), verifikasi biaya pemeliharaan, serta unduh dokumen resmi **SPK**, **BAST Selesai Pemeliharaan**, dan **BA QC**.
 - **Rekonsiliasi BMN:** Pencatatan *stock opname* semesteran dan penerbitan Berita Acara Rekonsiliasi (`BAR/TIK/...`).
 - **Engine Analitik K-Means & Early Warning Audit:** Pelatihan dan eksekusi klasterisasi `K=3`, evaluasi *Silhouette Coefficient* & *Elbow SSE*, dekomposisi kontribusi pemicu risiko (`X1`, `X2`, `X3 %`), serta tindak lanjut investigasi auditor.
-- **6 Laporan PDF Resmi:** Cetak laporan berkop resmi **BID TIK Polda D.I. Yogyakarta** (Inventaris & Depresiasi, Sirkulasi & Mutasi, Pemeliharaan & QC, Audit K-Means, Berita Acara Rekonsiliasi, dan Data Master).
+- **6 Laporan PDF Resmi:** Cetak laporan berkop resmi **BID TIK Polda D.I. Yogyakarta** (Inventaris & Depresiasi, Sirkulasi Peminjaman & Mutasi, Pemeliharaan Perangkat TIK, Audit K-Means & Early Warning, Berita Acara Rekonsiliasi, dan Data Induk Pengelolaan BMN).
 - **Keamanan & Tata Kelola:** Autentikasi JWT + Bcrypt, manajemen pengguna, matriks **RBAC 5 Peran**, verifikasi integritas rute URL berbasis hash SHA-256 per sesi (`?k=...` dengan proteksi 403), serta **Audit Trail Sistem** (`log_aktivitas_sistem`).
 
 ---

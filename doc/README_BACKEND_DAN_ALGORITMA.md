@@ -14,7 +14,7 @@ Node.js + Express.js (Backend API :8888)
    ├── Auth & RBAC Middleware (JWT + Bcrypt + 5 Role Guards)
    ├── Audit Trail Logger (log_aktivitas_sistem)
    ├── Depreciation & Feature Extractor Service
-   ├── PDF Generator Service (BAST, BAR, SPK, Laporan BMN)
+   ├── Document & PDF Generator Service (/sirkulasi/dokumen/:id, /pemeliharaan/dokumen/:id, /laporan/pdf/:jenis)
    └── Python ML Orchestrator (child_process.spawn)
            │
            ▼
@@ -77,16 +77,18 @@ Sebelum dikirim ke Python Engine, backend mengekstrak matriks fitur dari `pemeli
 
 1. **$X_1$ — Frekuensi Pemeliharaan / Kerusakan:**
    $$X_{1,i} = \text{COUNT}(\text{id\_servis}) \text{ milik aset } i \text{ pada periode evaluasi}$$
-2. **$X_2$ — Rasio Akumulasi Biaya Pemeliharaan terhadap Nilai Penyusutan / Nilai Buku:**
-   $$X_{2,i} = \frac{\sum \text{total\_biaya servis aset } i}{\max(\text{nilai\_penyusutan}_i \text{ atau } \text{nilai\_buku}_i,\; 1)}$$
-   *(Mendeteksi anomali pembengkakan biaya / mark-up jika biaya perbaikan melebihi batas wajar nilai penyusutan aset).*
+   *(Mencakup tiket jalur Internal maupun Eksternal; penggabungan `maintById` + `maintByKode` dijumlahkan seluruhnya agar tiket lama berbasis `kode_bmn` tidak tertimpa).*
+2. **$X_2$ — Rasio Akumulasi Biaya Pemeliharaan terhadap Nilai Buku:**
+   $$X_{2,i} = \frac{\sum \text{total\_biaya servis aset } i}{\max(\text{nilai\_buku}_i > 0 \;?\; \text{nilai\_buku}_i : \text{penyusutan\_tahunan}_i,\; 1)}$$
+   *(Mendeteksi anomali pembengkakan biaya / mark-up jika biaya perbaikan melebihi batas wajar nilai buku aset).*
 3. **$X_3$ — Akumulasi Durasi Sirkulasi / Keterlambatan Peminjaman (Hari):**
    $$X_{3,i} = \sum \max\left(0,\; \text{tgl\_kembali\_aktual} - \text{tgl\_pinjam}\right) \text{ atau hari berjalan jika belum kembali}$$
+   *(Khusus transaksi dengan `jenis_sirkulasi = 'Peminjaman'`; transaksi `Mutasi` dikecualikan agar tidak membengkakkan durasi).*
 
 ---
 
 ### C. Normalisasi Fitur: **Min-Max Normalization `[0, 1]`**
-> ⚠️ **PENTING:** Seluruh pipeline **WAJIB** menggunakan **Min-Max Normalization** (sesuai Bab II `2.2.3`, Bab III, dan Bab IV—**BUKAN Z-Score**).
+> ⚠️ **PENTING:** Seluruh pipeline **WAJIB** menggunakan **Min-Max Normalization** (**BUKAN Z-Score**).
 
 Untuk setiap fitur $f \in \{X_1, X_2, X_3\}$ pada aset ke-$i$:
 

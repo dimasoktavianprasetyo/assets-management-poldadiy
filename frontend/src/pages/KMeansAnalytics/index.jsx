@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSecureNavigate } from '@/utils/urlSecurity';
 import { Button, Card, Col, Collapse, Input, Row, Select, Statistic, Steps, Table, Tabs, Tag, Space, message, Divider } from 'antd';
 import { PlayCircleOutlined, RadarChartOutlined, SyncOutlined, BulbOutlined, DatabaseOutlined, DesktopOutlined, DeploymentUnitOutlined, SearchOutlined } from '@ant-design/icons';
 import TrainingModelTab from './TrainingModelTab';
@@ -73,6 +74,7 @@ const PREVIEW_RESULT = {
 };
 
 export default function KMeansAnalyticsPage() {
+  const secureNavigate = useSecureNavigate();
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [interpretOpen, setInterpretOpen] = useState(false);
@@ -121,7 +123,20 @@ export default function KMeansAnalyticsPage() {
 
   const columns = [
     { title: 'Kode BMN', dataIndex: 'kode_bmn', key: 'kode_bmn' },
-    { title: 'Nama Perangkat', dataIndex: 'nama_perangkat', key: 'nama_perangkat' },
+    { title: 'NUP', dataIndex: 'nup', key: 'nup' },
+    {
+      title: 'Nama Perangkat',
+      dataIndex: 'nama_perangkat',
+      key: 'nama_perangkat',
+      render: (text, record) => (
+        <a
+          onClick={() => secureNavigate(`/aset-tik?search=${encodeURIComponent(record?.kode_bmn && record?.nup ? `${record.kode_bmn}-${record.nup}` : record?.kode_bmn || text || '')}`)}
+          style={{ fontWeight: 600, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          {text}
+        </a>
+      ),
+    },
     { title: 'X1 (Frek. Servis)', dataIndex: 'x1', key: 'x1', render: (v) => Number(v).toFixed(2) },
     { title: 'X2 (Rasio Biaya)', dataIndex: 'x2', key: 'x2', render: (v) => Number(v).toFixed(2) },
     { title: 'X3 (Durasi Pinjam)', dataIndex: 'x3', key: 'x3', render: (v) => Number(v).toFixed(2) },
@@ -269,7 +284,20 @@ export default function KMeansAnalyticsPage() {
       title: 'Identitas Aset BMN',
       children: [
         { title: 'Kode BMN', dataIndex: 'kode_bmn', key: 'p_kode', width: 115 },
-        { title: 'Nama Perangkat', dataIndex: 'nama_perangkat', key: 'p_nama', width: 200 },
+        {
+          title: 'Nama Perangkat',
+          dataIndex: 'nama_perangkat',
+          key: 'p_nama',
+          width: 200,
+          render: (text, record) => (
+            <a
+              onClick={() => secureNavigate(`/aset-tik?search=${encodeURIComponent(record?.kode_bmn && record?.nup ? `${record.kode_bmn}-${record.nup}` : record?.kode_bmn || text || '')}`)}
+              style={{ fontWeight: 600, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+            >
+              {text}
+            </a>
+          ),
+        },
       ],
     },
     {

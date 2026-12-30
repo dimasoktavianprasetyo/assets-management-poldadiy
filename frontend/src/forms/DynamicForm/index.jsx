@@ -51,30 +51,34 @@ function ComboAsync({ entity, displayLabels = [], outputValue = '_id', placehold
 }
 
 export default function DynamicForm({ fields, isUpdateForm = false }) {
-  const defaultFeedback = Object.values(fields || {}).find((f) => f?.hasFeedback)?.defaultValue;
+  const form = Form.useFormInstance();
+  const feedbackKey = Object.keys(fields || {}).find((k) => fields[k]?.hasFeedback);
+  const defaultFeedback = feedbackKey ? fields[feedbackKey]?.defaultValue : undefined;
   const [feedback, setFeedback] = useState(defaultFeedback);
+  const watchedFeedback = Form.useWatch(feedbackKey || '__no_feedback__', form);
+  const activeFeedback = feedbackKey ? (watchedFeedback ?? feedback) : undefined;
 
   return (
     <div>
       {Object.keys(fields).map((key) => {
         let field = fields[key];
 
-        if ((isUpdateForm && !field.disableForUpdate) || !field.disableForForm) {
+        if (isUpdateForm ? !field.disableForUpdate : !field.disableForForm) {
           field.name = key;
           if (!field.label) field.label = key;
           const resolvedField =
-            field.labelByFeedback && feedback && field.labelByFeedback[feedback]
-              ? { ...field, label: field.labelByFeedback[feedback] }
+            field.labelByFeedback && activeFeedback && field.labelByFeedback[activeFeedback]
+              ? { ...field, label: field.labelByFeedback[activeFeedback] }
               : field;
           if (field.hasFeedback)
             return (
-              <FormElement feedback={feedback} setFeedback={setFeedback} key={key} field={resolvedField} />
+              <FormElement feedback={activeFeedback} setFeedback={setFeedback} key={key} field={resolvedField} />
             );
           else if (field.feedback) {
-            if (feedback == field.feedback) return <FormElement key={key} field={resolvedField} feedback={feedback} />;
+            if (activeFeedback == field.feedback) return <FormElement key={key} field={resolvedField} feedback={activeFeedback} />;
             return null;
           } else {
-            return <FormElement key={key} field={resolvedField} feedback={feedback} />;
+            return <FormElement key={key} field={resolvedField} feedback={activeFeedback} />;
           }
         }
       })}
@@ -326,6 +330,19 @@ function FormElement({ field, feedback, setFeedback }) {
             required: field.required || false,
             type: filedType[field.type] ?? 'any',
           },
+          ...(field.type === 'currency'
+            ? [
+                {
+                  validator: (_, value) => {
+                    if (value === undefined || value === null || value === '') return Promise.resolve();
+                    if (Number(value) <= 0) {
+                      return Promise.reject(new Error('Nilai biaya harus lebih besar dari 0'));
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]
+            : []),
         ]}
       >
         <AutoCompleteAsync
@@ -365,9 +382,9 @@ function FormElement({ field, feedback, setFeedback }) {
       />
     ),
     url: <Input addonBefore="http://" autoComplete="off" placeholder="www.example.com" />,
-    textarea: <TextArea rows={4} />,
+    textarea: <TextArea rows={4} placeholder={field.placeholder} />,
     email: <Input autoComplete="off" placeholder="email@example.com" />,
-    number: <InputNumber style={{ width: '100%' }} />,
+    number: <InputNumber style={{ width: '100%' }} placeholder={field.placeholder} />,
     phone: <Input style={{ width: '100%' }} placeholder="+1 123 456 789" />,
     boolean: (
       <Switch
@@ -378,7 +395,7 @@ function FormElement({ field, feedback, setFeedback }) {
     ),
     date: (
       <DatePicker
-        placeholder={translate('select_date')}
+        placeholder={field.placeholder || translate('select_date')}
         style={{ width: '100%' }}
         format={dateFormat}
       />
@@ -409,8 +426,8 @@ function FormElement({ field, feedback, setFeedback }) {
     currency: (
       <InputNumber
         className="moneyInput"
-        min={0}
         controls={false}
+        placeholder={field.placeholder || 'Contoh: 0'}
         addonAfter={money.currency_position === 'after' ? money.currency_symbol : undefined}
         addonBefore={money.currency_position === 'before' ? money.currency_symbol : undefined}
       />
@@ -454,6 +471,19 @@ function FormElement({ field, feedback, setFeedback }) {
             required: field.required || false,
             type: filedType[field.type] ?? 'any',
           },
+          ...(field.type === 'currency'
+            ? [
+                {
+                  validator: (_, value) => {
+                    if (value === undefined || value === null || value === '') return Promise.resolve();
+                    if (Number(value) <= 0) {
+                      return Promise.reject(new Error('Nilai biaya harus lebih besar dari 0'));
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]
+            : []),
         ]}
         valuePropName={field.type === 'boolean' ? 'checked' : 'value'}
         {...(field.type === 'date'

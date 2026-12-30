@@ -27,7 +27,7 @@ const SelectAsync = ({
   const navigate = useNavigate();
 
   const asyncList = () => {
-    return request.list({ entity });
+    return request.list({ entity, options: { items: 500 } });
   };
   const { result, isLoading: fetchIsLoading, isSuccess } = useFetch(asyncList);
   useEffect(() => {
@@ -74,9 +74,24 @@ const SelectAsync = ({
     //   list.push({ value, label });
     // }
     const filtered = filterOptionItem ? selectOptions.filter(filterOptionItem) : selectOptions;
+    const countMap = {};
+    if (mode === 'multiple') {
+      filtered.forEach((opt) => {
+        const keyVal = String(opt[outputValue] ?? opt);
+        countMap[keyVal] = (countMap[keyVal] || 0) + 1;
+      });
+    }
+    const seen = new Set();
     filtered.map((optionField) => {
       const value = optionField[outputValue] ?? optionField;
-      const label = labels(optionField);
+      if (mode === 'multiple') {
+        const keyVal = String(value);
+        if (seen.has(keyVal)) return;
+        seen.add(keyVal);
+      }
+      const baseLabel = labels(optionField);
+      const cnt = mode === 'multiple' ? countMap[String(value)] || 1 : 1;
+      const label = cnt > 1 ? `${baseLabel} (${cnt} unit)` : baseLabel;
       const currentColor = optionField[outputValue]?.color ?? optionField?.color;
       const labelColor = color.find((x) => x.color === currentColor);
       list.push({ value, label, color: labelColor?.color });

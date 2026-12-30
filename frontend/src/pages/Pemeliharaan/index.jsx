@@ -1,4 +1,5 @@
 import { useSelector } from 'react-redux';
+import { goToSecureAsset } from '@/utils/urlSecurity';
 import { Button } from 'antd';
 import { FileTextOutlined } from '@ant-design/icons';
 import { API_BASE_URL } from '@/config/serverApiConfig';
@@ -50,8 +51,29 @@ const fields = {
     displayLabels: ['kode_bmn', 'nama_perangkat'],
     outputValue: 'kode_bmn',
     placeholder: 'Cari Kode BMN atau nama perangkat...',
+    customRender: (val, record) =>
+      record?.nama_perangkat ? (
+        <div>
+          <a
+            onClick={() => goToSecureAsset(val && record?.nup ? `${val}-${record.nup}` : val || record?.nama_perangkat || '')}
+            style={{ fontWeight: 500, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+          >
+            {record.nama_perangkat}
+          </a>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            {val || '-'}{record?.nup ? ` • NUP ${record.nup}` : ''}
+          </div>
+        </div>
+      ) : (
+        val || '-'
+      ),
   },
-  jenis_kerusakan: { type: 'string', label: 'Diagnosis Kerusakan', required: true },
+  jenis_kerusakan: {
+    type: 'string',
+    label: 'Diagnosis Kerusakan',
+    required: true,
+    placeholder: 'Contoh: Layar LCD pecah / PSU tidak menyala',
+  },
   no_spk: {
     type: 'string',
     label: 'No. SPK Vendor',
@@ -93,6 +115,8 @@ const fields = {
   total_biaya: {
     type: 'currency',
     label: 'Total Biaya Servis (Rp)',
+    required: true,
+    placeholder: 'Contoh: 1500000',
     feedback: 'Eksternal',
   },
   status_verifikasi: {

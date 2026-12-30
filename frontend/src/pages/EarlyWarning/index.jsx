@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSecureNavigate } from '@/utils/urlSecurity';
 import dayjs from 'dayjs';
 import { Button, Card, Form, Input, Modal, Select, Space, Table, Tag, message } from 'antd';
 import { AlertOutlined, AuditOutlined, ClearOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
@@ -33,6 +34,7 @@ const PREVIEW_ALERTS = [
 ];
 
 export default function EarlyWarningPage() {
+  const secureNavigate = useSecureNavigate();
   const { formatDateTime } = useDate();
   const [alerts, setAlerts] = useState(PREVIEW_ALERTS);
   const [loading, setLoading] = useState(false);
@@ -161,7 +163,20 @@ export default function EarlyWarningPage() {
       render: (dt) => (dt ? formatDateTime(dt) : '-'),
     },
     { title: 'Kode BMN', dataIndex: 'kode_bmn', key: 'kode_bmn' },
-    { title: 'Perangkat TIK', dataIndex: 'nama_perangkat', key: 'nama_perangkat' },
+    { title: 'NUP', dataIndex: 'nup', key: 'nup' },
+    {
+      title: 'Perangkat TIK',
+      dataIndex: 'nama_perangkat',
+      key: 'nama_perangkat',
+      render: (text, record) => (
+        <a
+          onClick={() => secureNavigate(`/aset-tik?search=${encodeURIComponent(record?.kode_bmn && record?.nup ? `${record.kode_bmn}-${record.nup}` : record?.kode_bmn || text || '')}`)}
+          style={{ fontWeight: 600, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          {text}
+        </a>
+      ),
+    },
     {
       title: 'Tingkat Risiko',
       dataIndex: 'tingkat_risiko',

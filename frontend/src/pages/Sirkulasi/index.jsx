@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { goToSecureAsset } from '@/utils/urlSecurity';
 import { Alert, Button, Card, Col, Form, notification, Popconfirm, Row, Space, Tag } from 'antd';
 import { CheckCircleOutlined, FileTextOutlined } from '@ant-design/icons';
 import { API_BASE_URL } from '@/config/serverApiConfig';
@@ -54,8 +55,15 @@ const fields = {
     filterOptionItem: (item) => item?.status_operasional === 'Tersedia',
     customRender: (val, record) => (
       <div>
-        <div style={{ fontWeight: 600, color: '#0f172a' }}>{record?.nama_perangkat || val}</div>
-        <div style={{ fontSize: 12, color: '#64748b' }}>Kode BMN: {val}</div>
+        <a
+          onClick={() => goToSecureAsset(val && record?.nup ? `${val}-${record.nup}` : val || record?.nama_perangkat || '')}
+          style={{ fontWeight: 600, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          {record?.nama_perangkat || val}
+        </a>
+        <div style={{ fontSize: 12, color: '#64748b' }}>
+          Kode BMN: {val}{record?.nup ? ` • NUP ${record.nup}` : ''}
+        </div>
       </div>
     ),
   },
@@ -424,7 +432,8 @@ function SirkulasiFormWithRiskAlert({ fields, isUpdateForm = false, isSatker = f
 
   useEffect(() => {
     let active = true;
-    const kode = typeof kodeBmn === 'object' ? kodeBmn?.kode_bmn : kodeBmn;
+    const raw = Array.isArray(kodeBmn) ? kodeBmn[kodeBmn.length - 1] : kodeBmn;
+    const kode = typeof raw === 'object' ? raw?.kode_bmn : raw;
     if (!kode || String(kode).trim() === '') {
       setRiskInfo(null);
       return;

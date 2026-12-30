@@ -58,7 +58,7 @@ router.get('/kmeans/latest', requireAuth, async (req, res) => {
       [ana.id_analisis]
     );
     const [itemsRaw] = await pool.query(
-      `SELECT h.id_hasil AS id, a.kode_bmn, a.nama_perangkat, a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan,
+      `SELECT h.id_hasil AS id, a.kode_bmn, a.nup, a.nama_perangkat, a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan,
               h.x1_raw, h.x2_raw, h.x3_raw, h.skor_x1_norm AS x1, h.skor_x2_norm AS x2, h.skor_x3_norm AS x3,
               h.jarak_euclidean AS jarak, h.klaster_label AS klaster, h.probabilitas_risiko AS risiko,
               COALESCE(p.total_biaya_rp, 0) AS total_biaya_rp
@@ -375,7 +375,7 @@ router.get('/aset/risk-check', requireAuth, async (req, res) => {
     }
     const pool = await getPool();
     const [assets] = await pool.query(
-      'SELECT id_aset, kode_bmn, nama_perangkat, kondisi, status_operasional FROM aset_tik WHERE kode_bmn = ? AND removed = 0 LIMIT 1',
+      "SELECT id_aset, kode_bmn, nama_perangkat, kondisi, status_operasional FROM aset_tik WHERE kode_bmn = ? AND removed = 0 ORDER BY (status_operasional = 'Tersedia') DESC LIMIT 1",
       [kodeBmn]
     );
     if (!assets.length) {
@@ -478,7 +478,7 @@ router.get('/alerts', requireAuth, async (req, res) => {
   try {
     const pool = await getPool();
     const [rows] = await pool.query(
-      `SELECT e.id_alert AS _id, a.kode_bmn, a.nama_perangkat, e.tingkat_risiko, e.indikasi, e.status_alert AS status_audit, e.created_at
+      `SELECT e.id_alert AS _id, a.kode_bmn, a.nup, a.nama_perangkat, e.tingkat_risiko, e.indikasi, e.status_alert AS status_audit, e.created_at
        FROM early_warning_alert e
        JOIN aset_tik a ON e.id_aset = a.id_aset
        ORDER BY e.id_alert DESC
@@ -553,6 +553,8 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
     }
 
     const totalBiayaServis = maintRows.reduce((s, m) => s + Number(m.total_biaya || 0), 0);
+    const activeServisTickets = maintRows.filter((m) => m.status_verifikasi !== 'Selesai').length;
+    statusServis = activeServisTickets;
 
     // Tren Biaya Pemeliharaan vs Depresiasi per Bulan (6 bulan terakhir dari data pemeliharaan)
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -585,7 +587,7 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
         [ana.id_analisis]
       );
       const [itemsRaw] = await pool.query(
-        `SELECT h.id_hasil AS id, a.id_aset, a.kode_bmn, a.nama_perangkat, a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan,
+        `SELECT h.id_hasil AS id, a.id_aset, a.kode_bmn, a.nup, a.nama_perangkat, a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan,
                 h.x1_raw, h.x2_raw, h.x3_raw,
                 h.skor_x1_norm AS x1, h.skor_x2_norm AS x2, h.skor_x3_norm AS x3,
                 h.jarak_euclidean AS jarak, h.klaster_label AS klaster, h.probabilitas_risiko AS risiko,
@@ -615,7 +617,7 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
       };
 
       const [alertRows] = await pool.query(
-        `SELECT e.id_alert AS \`key\`, a.kode_bmn, a.nama_perangkat AS perangkat,
+        `SELECT e.id_alert AS \`key\`, a.kode_bmn, a.nup, a.nama_perangkat AS perangkat,
                 a.nilai_perolehan, a.masa_manfaat_thn, a.tgl_perolehan,
                 h.x1_raw AS frekuensi_x1, h.x3_raw AS durasi_x3, h.jarak_euclidean,
                 e.indikasi, e.tingkat_risiko AS level, e.status_alert AS status_audit,
@@ -634,6 +636,7 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
         return {
           key: String(r.key),
           kode_bmn: r.kode_bmn,
+          nup: r.nup,
           perangkat: r.perangkat,
           nilai_buku: nb,
           biaya_servis: Number(r.biaya_servis),
@@ -655,7 +658,7 @@ router.get('/dashboard/summary', requireAuth, async (req, res) => {
           total_aset: assets.length,
           kondisi_baik: kondisiBaik,
           dalam_servis: statusServis,
-          alert_count: earlyWarningRows.length,
+          alert_count: kmeans.items.filter((i) => String(i.klaster || '').toLowerCase().includes('anomali')).length,
           total_nilai_buku: Math.round(totalNilaiBuku),
           total_biaya_servis: Math.round(totalBiayaServis),
           depresiasi_bulanan: Math.round(totalDepresiasiBulanan),
@@ -1292,13 +1295,53 @@ router.get('/laporan/pdf/:jenis', async (req, res) => {
         `SELECT r.*, (SELECT COUNT(*) FROM detail_rekonsiliasi d WHERE d.id_rekon = r.id_rekon) AS jml_detail
          FROM rekonsiliasi_bmn r WHERE r.removed = 0 ORDER BY r.id_rekon DESC`
       );
-      thead = '<tr><th>No</th><th>No. BAR</th><th>Periode</th><th>Tahun</th><th>Satuan Kerja</th><th>Hasil Rekonsiliasi</th><th>Detail Unit</th><th>Catatan</th></tr>';
-      tbody = rows
+      const [detRows] = await pool.query(
+        `SELECT d.*, a.kode_bmn, a.nup, a.nama_perangkat, a.kondisi AS kondisi_sistem, a.id_lokasi AS id_lokasi_sistem,
+                l.kode_ruangan AS kode_ruangan_faktual, l.nama_ruangan AS nama_ruangan_faktual
+         FROM detail_rekonsiliasi d
+         JOIN aset_tik a ON d.id_aset = a.id_aset
+         LEFT JOIN lokasi_penempatan l ON d.id_lokasi_faktual = l.id_lokasi
+         ORDER BY d.id_rekon DESC, d.id_detail_rekon ASC`
+      );
+      const detByRekon = {};
+      detRows.forEach((d) => {
+        if (!detByRekon[d.id_rekon]) detByRekon[d.id_rekon] = [];
+        detByRekon[d.id_rekon].push(d);
+      });
+
+      const rekapHtml = rows
         .map(
           (r, i) =>
-            `<tr><td>${i + 1}</td><td>${r.no_bar}</td><td>${r.periode}</td><td>${r.tahun}</td><td>${r.satker}</td><td>${r.status_rekon}</td><td>${r.jml_detail || 0} item</td><td>${r.catatan || '-'}</td></tr>`
+            `<tr><td>${i + 1}</td><td class="nowrap">${r.no_bar}</td><td>${r.periode}</td><td>${r.tahun}</td><td>${r.satker}</td><td>${r.status_rekon}</td><td class="nowrap">${r.jml_detail || 0} unit</td><td>${r.catatan || '-'}</td></tr>`
         )
         .join('');
+
+      const detailSections = rows
+        .map((r) => {
+          const items = detByRekon[r.id_rekon] || [];
+          const itemsHtml = items.length
+            ? items
+                .map((d, idx) => {
+                  const kondisiOk = !d.kondisi_faktual || d.kondisi_faktual === d.kondisi_sistem;
+                  const lokasiOk = !d.id_lokasi_faktual || Number(d.id_lokasi_faktual) === Number(d.id_lokasi_sistem);
+                  const statusItem = kondisiOk && lokasiOk ? 'Sesuai' : 'Selisih';
+                  const lokStr = d.nama_ruangan_faktual
+                    ? `${d.kode_ruangan_faktual ? `${d.kode_ruangan_faktual} - ` : ''}${d.nama_ruangan_faktual}`
+                    : '-';
+                  return `<tr><td>${idx + 1}</td><td class="nowrap">${d.kode_bmn}</td><td>${d.nup || '-'}</td><td>${d.nama_perangkat}</td><td>${d.kondisi_sistem || '-'}</td><td>${d.kondisi_faktual || '-'}</td><td>${lokStr}</td><td>${statusItem}</td><td>${d.keterangan || '-'}</td></tr>`;
+                })
+                .join('')
+            : '<tr><td colspan="9" style="text-align:center;">Belum ada rincian unit pada BAR ini</td></tr>';
+          return `<h4 style="margin-top:16px;">Rincian Unit — ${r.no_bar} (${r.satker} · ${items.length} Unit)</h4>
+            <table><thead><tr><th>No</th><th>Kode BMN</th><th>NUP</th><th>Nama Perangkat</th><th>Kondisi Sistem</th><th>Kondisi Faktual</th><th>Lokasi Faktual</th><th>Status</th><th>Keterangan</th></tr></thead><tbody>${itemsHtml}</tbody></table>`;
+        })
+        .join('');
+
+      customBodyHtml = `
+        <h4>1. Ringkasan Berita Acara Rekonsiliasi (BAR) — (${rows.length} Dokumen)</h4>
+        <table><thead><tr><th>No</th><th>No. BAR</th><th>Periode</th><th>Tahun</th><th>Satuan Kerja</th><th>Hasil Rekonsiliasi</th><th>Detail Unit</th><th>Catatan</th></tr></thead><tbody>${rekapHtml}</tbody></table>
+        <h4 style="margin-top:18px;">2. Lampiran Rincian Unit Hasil Stock Opname</h4>
+        ${detailSections}`;
     } else if (jenis === 'data-master') {
       judul = 'Laporan Data Induk Pengelolaan BMN';
       const [satkerRows] = await pool.query('SELECT kode_satker, nama_satker, pimpinan_satker, telepon FROM satuan_kerja WHERE removed = 0 ORDER BY id_satker ASC');
@@ -1699,7 +1742,10 @@ router.get('/notifications', requireAuth, async (req, res) => {
       );
       sirkRows.forEach((r) => {
         const isWait = r.status_pinjam === 'Menunggu Verifikasi';
-        const isOverdue = r.status_pinjam === 'Terlambat' || (r.diff_hari !== null && Number(r.diff_hari) > 0);
+        const isOverdue =
+          !isWait &&
+          r.jenis_sirkulasi === 'Peminjaman' &&
+          (r.status_pinjam === 'Terlambat' || (r.diff_hari !== null && Number(r.diff_hari) > 0));
         const titleStatus = isWait
           ? 'Menunggu Verifikasi'
           : isOverdue
@@ -2027,6 +2073,68 @@ router.get('/tts', async (req, res) => {
     return res.send(merged);
   } catch (err) {
     return res.status(502).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/rekonsiliasi/:id/detail', requireAuth, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const id = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT d.id_detail_rekon, d.id_rekon, d.id_aset, d.id_lokasi_faktual, d.kondisi_faktual, d.keterangan,
+              a.kode_bmn, a.nama_perangkat, a.kondisi AS kondisi_sistem, a.id_lokasi AS id_lokasi_sistem,
+              l.kode_ruangan AS kode_ruangan_faktual, l.nama_ruangan AS nama_ruangan_faktual
+       FROM detail_rekonsiliasi d
+       JOIN aset_tik a ON d.id_aset = a.id_aset
+       LEFT JOIN lokasi_penempatan l ON d.id_lokasi_faktual = l.id_lokasi
+       WHERE d.id_rekon = ?
+       ORDER BY d.id_detail_rekon ASC`,
+      [id]
+    );
+    const result = rows.map((r) => {
+      const kondisiOk = !r.kondisi_faktual || r.kondisi_faktual === r.kondisi_sistem;
+      const lokasiOk = !r.id_lokasi_faktual || Number(r.id_lokasi_faktual) === Number(r.id_lokasi_sistem);
+      return {
+        ...r,
+        lokasi_faktual: r.nama_ruangan_faktual
+          ? `${r.kode_ruangan_faktual ? `${r.kode_ruangan_faktual} - ` : ''}${r.nama_ruangan_faktual}`
+          : '-',
+        status_item: kondisiOk && lokasiOk ? 'Sesuai' : 'Selisih',
+      };
+    });
+    return res.status(200).json({ success: true, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, result: [], message: err.message });
+  }
+});
+
+router.post('/rekonsiliasi/:id/detail', requireAuth, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const idRekon = Number(req.params.id);
+    const { id_aset, id_lokasi_faktual, kondisi_faktual, keterangan } = req.body || {};
+    if (!id_aset) {
+      return res.status(400).json({ success: false, message: 'Aset wajib dipilih.' });
+    }
+    const [ins] = await pool.query(
+      `INSERT INTO detail_rekonsiliasi (id_rekon, id_aset, id_lokasi_faktual, kondisi_faktual, keterangan)
+       VALUES (?, ?, ?, ?, ?)`,
+      [idRekon, Number(id_aset), id_lokasi_faktual ? Number(id_lokasi_faktual) : null, kondisi_faktual || 'Baik', keterangan || null]
+    );
+    return res.status(200).json({ success: true, result: { id_detail_rekon: ins.insertId }, message: 'Unit berhasil ditambahkan ke BAR' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.delete('/rekonsiliasi/detail/:detailId', requireAuth, async (req, res) => {
+  try {
+    const pool = await getPool();
+    const detailId = Number(req.params.detailId);
+    await pool.query('DELETE FROM detail_rekonsiliasi WHERE id_detail_rekon = ?', [detailId]);
+    return res.status(200).json({ success: true, message: 'Unit berhasil dihapus dari BAR' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
   }
 });
 

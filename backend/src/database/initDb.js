@@ -12,6 +12,11 @@ async function initDatabase() {
   await pool.query(sql);
   console.log('✅ 21 Tabel Relasional MySQL berhasil dibuat/diverifikasi.');
 
+  // Auto-seed dinonaktifkan agar data tidak ter-seed otomatis saat server start
+  if (process.env.AUTO_SEED !== 'true') {
+    return;
+  }
+
   // 1. Seed 5 Roles
   const [existingRoles] = await pool.query('SELECT COUNT(*) AS cnt FROM roles');
   if (existingRoles[0].cnt === 0) {
@@ -94,57 +99,7 @@ async function initDatabase() {
       ('PT Nusantara Radio Mandiri', '03.456.789.0-543.000', '0274-570789', 'Jl. Solo KM 8, Sleman, DIY', 'Aktif')
     `);
 
-    // 10 Aset TIK Realistis (mencakup klaster Normal, Waspada, dan Anomali/Fraud)
-    await pool.query(`
-      INSERT INTO aset_tik (kode_bmn, nup, nama_perangkat, id_kategori, id_sub_kategori, id_lokasi, merk_tipe, no_seri, tgl_perolehan, nilai_perolehan, masa_manfaat_thn, kondisi, status_operasional) VALUES
-      ('3100102001', '1', 'Server Rack Dell PowerEdge R740', 1, 1, 1, 'Dell R740 Xeon', 'SN-DL-XXXX01', '2023-02-10', 85000000, 8, 'Baik', 'Tersedia'),
-      ('3100102004', '2', 'UPS APC Smart-UPS 3000VA', 1, 1, 1, 'APC SRT3000XLI', 'SN-AP-XXXX04', '2023-04-15', 22000000, 8, 'Baik', 'Tersedia'),
-      ('3100102008', '3', 'Switch HP Aruba 2930F', 2, 2, 1, 'Aruba JL254A', 'SN-AR-XXXX08', '2024-01-20', 28000000, 5, 'Baik', 'Tersedia'),
-      ('3100102011', '4', 'PC Workstation Lenovo ThinkStation', 3, 3, 2, 'Lenovo P350', 'SN-LN-XXXX11', '2024-03-05', 19500000, 4, 'Baik', 'Dipinjam'),
-      ('3100102014', '5', 'Switch Core Cisco Catalyst 9300', 2, 2, 1, 'Cisco C9300-48P', 'SN-CS-XXXX14', '2022-06-12', 64000000, 5, 'RR', 'Tersedia'),
-      ('3100102019', '6', 'Firewall Fortigate 100F', 2, 2, 1, 'Fortinet FG-100F', 'SN-FG-XXXX19', '2022-08-18', 48000000, 5, 'RR', 'Dalam Servis'),
-      ('3100102022', '7', 'Access Point Ubiquiti UniFi Pro', 2, 2, 2, 'UniFi U6-Pro', 'SN-UB-XXXX22', '2023-05-09', 8500000, 5, 'Baik', 'Dipinjam'),
-      ('3100102029', '8', 'Router Mikrotik CCR1036', 2, 2, 2, 'Mikrotik CCR1036-12G', 'SN-MK-XXXX29', '2021-03-14', 25000000, 5, 'RR', 'Dalam Servis'),
-      ('3100102042', '9', 'Laptop Operasional ThinkPad X1', 3, 3, 3, 'Lenovo X1 Carbon G10', 'SN-TP-XXXX42', '2022-02-22', 27000000, 4, 'RR', 'Dipinjam'),
-      ('3100102055', '10', 'Radio HT Digital Motorola XIR', 4, 4, 4, 'Motorola XiR P8668i', 'SN-MT-XXXX55', '2021-07-19', 14000000, 4, 'RB', 'Dalam Servis')
-    `);
-
-    // Pemeliharaan (memicu variasi X1 & X2 untuk K-Means)
-    await pool.query(`
-      INSERT INTO pemeliharaan_aset (no_tiket, id_aset, kode_bmn, id_vendor, vendor, id_petugas, jenis_kerusakan, no_spk, status_qc, total_biaya, status_verifikasi, tgl_lapor, tgl_selesai) VALUES
-      ('TIK-2026-001', 1, '3100102001', 1, 'PT Jogja Solusi Telematika', 2, 'Pembersihan rutin & update firmware', 'SPK/01/2026', 'Lolos QC', 1200000, 'Selesai', '2026-02-10', '2026-02-12'),
-      ('TIK-2026-002', 5, '3100102014', 2, 'CV Mataram Network Abadi', 2, 'Modul PoE port 12-16 melemah', 'SPK/02/2026', 'Lolos QC', 6500000, 'Selesai', '2026-03-15', '2026-03-20'),
-      ('TIK-2026-003', 5, '3100102014', 2, 'CV Mataram Network Abadi', 2, 'Power supply redundant overheat', 'SPK/03/2026', 'Lolos QC', 5200000, 'Selesai', '2026-06-11', '2026-06-15'),
-      ('TIK-2026-004', 6, '3100102019', 1, 'PT Jogja Solusi Telematika', 2, 'Fan controller error & lisensi', 'SPK/04/2026', 'Menunggu QC', 8900000, 'Proses', '2026-08-02', NULL),
-      ('TIK-2026-005', 8, '3100102029', 2, 'CV Mataram Network Abadi', 2, 'Penggantian PSU & board SFP+', 'SPK/05/2026', 'Lolos QC', 4800000, 'Selesai', '2026-01-12', '2026-01-16'),
-      ('TIK-2026-006', 8, '3100102029', 2, 'CV Mataram Network Abadi', 2, 'Servis ulang CPU thermal throttling', 'SPK/06/2026', 'Lolos QC', 3900000, 'Selesai', '2026-04-04', '2026-04-08'),
-      ('TIK-2026-007', 8, '3100102029', 2, 'CV Mataram Network Abadi', 2, 'Penggantian IC regulator & fan', 'SPK/07/2026', 'Servis Ulang', 2500000, 'Proses', '2026-09-18', NULL),
-      ('TIK-2026-008', 9, '3100102042', 1, 'PT Jogja Solusi Telematika', 2, 'Ganti motherboard & layar LCD', 'SPK/08/2026', 'Lolos QC', 9800000, 'Selesai', '2026-02-20', '2026-02-26'),
-      ('TIK-2026-009', 9, '3100102042', 1, 'PT Jogja Solusi Telematika', 2, 'Ganti baterai & modul SSD NVMe', 'SPK/09/2026', 'Lolos QC', 7000000, 'Selesai', '2026-07-10', '2026-07-15'),
-      ('TIK-2026-010', 10, '3100102055', 3, 'PT Nusantara Radio Mandiri', 2, 'Modul RF TX/RX rusak berat', 'SPK/10/2026', 'Lolos QC', 6200000, 'Selesai', '2026-05-05', '2026-05-11'),
-      ('TIK-2026-011', 10, '3100102055', 3, 'PT Nusantara Radio Mandiri', 2, 'Penggantian antena & IC audio', 'SPK/11/2026', 'Menunggu QC', 4100000, 'Proses', '2026-10-12', NULL)
-    `);
-
-    // Sirkulasi Peminjaman (memicu variasi X3 untuk K-Means)
-    await pool.query(`
-      INSERT INTO sirkulasi_peminjaman (no_bast, jenis_sirkulasi, no_surat_perintah, id_personel, peminjam_satker, id_petugas, kode_bmn, tgl_pinjam, tgl_kembali_rencana, tgl_kembali_aktual, kondisi_keluar, kondisi_kembali, status_pinjam, keperluan_dinas) VALUES
-      ('BAST/001/2026', 'Peminjaman', 'SPRIN/101/II/2026', 4, 'Direktorat Lalu Lintas', 2, '3100102011', '2026-11-01', '2026-11-15', NULL, 'Baik', NULL, 'Terlambat', 'Dukungan operasional Operasi Zebra'),
-      ('BAST/002/2026', 'Peminjaman', 'SPRIN/105/III/2026', 2, 'Subbidtekkom BID TIK', 2, '3100102014', '2026-03-01', '2026-03-14', '2026-04-05', 'Baik', 'RR', 'Selesai', 'Pengamanan event kenegaraan'),
-      ('BAST/003/2026', 'Peminjaman', 'SPRIN/118/V/2026', 3, 'Subbidtekinfo BID TIK', 2, '3100102029', '2026-05-01', '2026-05-14', '2026-07-04', 'Baik', 'RR', 'Selesai', 'Backup jaringan posko terpadu'),
-      ('BAST/004/2026', 'Peminjaman', 'SPRIN/122/VI/2026', 4, 'Direktorat Lalu Lintas', 2, '3100102042', '2026-06-10', '2026-06-20', '2026-08-01', 'Baik', 'RR', 'Selesai', 'Pelaporan command center lapangan'),
-      ('BAST/005/2026', 'Mutasi', 'SPRIN/130/VIII/2026', 2, 'Subbidtekkom BID TIK', 2, '3100102022', '2026-08-15', '2026-08-22', '2026-08-21', 'Baik', 'Baik', 'Selesai', 'Mutasi ke Ruang Command Center')
-    `);
-
-    await pool.query(`
-      INSERT INTO detail_peminjaman (id_pinjam, id_aset) VALUES (1, 4), (2, 5), (3, 8), (4, 9), (5, 7)
-    `);
-
-    await pool.query(`
-      INSERT INTO rekonsiliasi_bmn (no_bar, periode, tahun, id_satker, satker, status_rekon, catatan, tgl_rekon) VALUES
-      ('BAR/SEM-I/2026', 'Semester I', 2026, 1, 'Subbagrenmin BID TIK', 'Sesuai', 'Stock opname semester I seluruh perangkat cocok dengan DIR', '2026-06-28')
-    `);
-
-    console.log('✅ Seed data BMN BID TIK (Master, Aset, Pemeliharaan, Sirkulasi, Rekonsiliasi) selesai!');
+    // 10 aset dummy dihapus agar database tetap bersih (0 aset) jika di-seed ulang
   }
 }
 

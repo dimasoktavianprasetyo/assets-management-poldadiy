@@ -47,7 +47,7 @@ const ENTITY_CONFIG = {
       'id_lokasi', 'merk_tipe', 'no_seri', 'tgl_perolehan', 'nilai_perolehan',
       'masa_manfaat_thn', 'kondisi', 'status_operasional',
     ],
-    searchFields: ['kode_bmn', 'nama_perangkat', 'merk_tipe'],
+    searchFields: ['kode_bmn', 'nup', 'no_seri', 'nama_perangkat', 'merk_tipe'],
     hasRemoved: true,
   },
   sirkulasi: {
@@ -133,16 +133,21 @@ async function listEntity(req, res) {
 
   const pool = await getPool();
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const limit = Math.max(1, parseInt(req.query.items, 10) || 10);
+  const isListAll = req.path.endsWith('/listAll');
+  const limit = Math.max(1, parseInt(req.query.items, 10) || (isListAll ? 1000 : 10));
   const offset = (page - 1) * limit;
   const q = (req.query.q || '').trim();
 
   let where = cfg.hasRemoved ? 'WHERE removed = 0' : 'WHERE 1=1';
   const params = [];
   if (q && cfg.searchFields.length) {
-    const likes = cfg.searchFields.map((f) => `${f} LIKE ?`).join(' OR ');
-    where += ` AND (${likes})`;
+    let likes = cfg.searchFields.map((f) => `${f} LIKE ?`).join(' OR ');
     cfg.searchFields.forEach(() => params.push(`%${q}%`));
+    if (entity === 'aset') {
+      likes += ` OR CONCAT(kode_bmn, '-', nup) = ?`;
+      params.push(q);
+    }
+    where += ` AND (${likes})`;
   }
   if (entity === 'pemeliharaan' && req.query.jenis_pemeliharaan) {
     const jp = String(req.query.jenis_pemeliharaan).trim();
@@ -185,6 +190,29 @@ async function listEntity(req, res) {
   const pages = Math.ceil(count / limit);
 
   let mappedRows = rows.map((r) => mapRow(entity, r));
+  if (entity === 'rekonsiliasi' && mappedRows.length) {
+    const ids = mappedRows.map((r) => r.id_rekon).filter(Boolean);
+    if (ids.length) {
+      const [detRows] = await pool.query(
+        `SELECT d.id_rekon,
+                COUNT(*) AS total_unit,
+                SUM(CASE WHEN (d.kondisi_faktual IS NULL OR d.kondisi_faktual = a.kondisi) AND (d.id_lokasi_faktual IS NULL OR d.id_lokasi_faktual = a.id_lokasi) THEN 1 ELSE 0 END) AS jml_sesuai,
+                SUM(CASE WHEN (d.kondisi_faktual IS NOT NULL AND d.kondisi_faktual <> a.kondisi) OR (d.id_lokasi_faktual IS NOT NULL AND d.id_lokasi_faktual <> a.id_lokasi) THEN 1 ELSE 0 END) AS jml_selisih
+         FROM detail_rekonsiliasi d
+         JOIN aset_tik a ON d.id_aset = a.id_aset
+         WHERE d.id_rekon IN (?)
+         GROUP BY d.id_rekon`,
+        [ids]
+      );
+      const detMap = Object.fromEntries(detRows.map((d) => [d.id_rekon, d]));
+      mappedRows = mappedRows.map((r) => ({
+        ...r,
+        total_unit: Number(detMap[r.id_rekon]?.total_unit || 0),
+        jml_sesuai: Number(detMap[r.id_rekon]?.jml_sesuai || 0),
+        jml_selisih: Number(detMap[r.id_rekon]?.jml_selisih || 0),
+      }));
+    }
+  }
   if (entity === 'aset' && mappedRows.length) {
     const [lokRows] = await pool.query(
       'SELECT id_lokasi, kode_ruangan, nama_ruangan FROM lokasi_penempatan WHERE removed = 0'
@@ -205,19 +233,28 @@ async function listEntity(req, res) {
         "SELECT kode_bmn, COUNT(*) AS frek FROM sirkulasi_peminjaman WHERE removed = 0 AND jenis_sirkulasi = 'Peminjaman' GROUP BY kode_bmn"
       );
       const [asetRows] = await pool.query(
-        'SELECT kode_bmn, nama_perangkat FROM aset_tik WHERE removed = 0'
+        'SELECT id_aset, kode_bmn, nup, nama_perangkat FROM aset_tik WHERE removed = 0'
       );
       const freqMap = Object.fromEntries(freqRows.map((f) => [f.kode_bmn, Number(f.frek || 1)]));
       const nameMap = Object.fromEntries(asetRows.map((a) => [a.kode_bmn, a.nama_perangkat]));
+      const asetById = Object.fromEntries(asetRows.map((a) => [a.id_aset, a]));
       mappedRows = mappedRows.map((r) => ({
         ...r,
         frekuensi_pinjam: freqMap[r.kode_bmn] || 1,
-        nama_perangkat: nameMap[r.kode_bmn] || r.kode_bmn,
+        nama_perangkat: asetById[r.id_aset]?.nama_perangkat || nameMap[r.kode_bmn] || r.kode_bmn,
+        nup: asetById[r.id_aset]?.nup || r.nup || '',
         nama_petugas: r.id_petugas ? userMap[r.id_petugas] || '-' : '-',
       }));
     } else {
+      const [asetRows] = await pool.query(
+        'SELECT id_aset, kode_bmn, nup, nama_perangkat FROM aset_tik WHERE removed = 0'
+      );
+      const nameMap = Object.fromEntries(asetRows.map((a) => [a.kode_bmn, a.nama_perangkat]));
+      const asetById = Object.fromEntries(asetRows.map((a) => [a.id_aset, a]));
       mappedRows = mappedRows.map((r) => ({
         ...r,
+        nama_perangkat: asetById[r.id_aset]?.nama_perangkat || nameMap[r.kode_bmn] || '',
+        nup: asetById[r.id_aset]?.nup || r.nup || '',
         nama_petugas: r.id_petugas ? userMap[r.id_petugas] || '-' : '-',
       }));
     }
@@ -288,20 +325,30 @@ async function syncAsetStatusOnSirkulasi(pool, kodeBmn, statusPinjam, jenisSirku
   if (!kodeBmn || jenisSirkulasi === 'Mutasi') return;
   if (statusPinjam === 'Dipinjam' || statusPinjam === 'Terlambat') {
     await pool.query(
-      "UPDATE aset_tik SET status_operasional = 'Dipinjam' WHERE kode_bmn = ? AND removed = 0",
+      "UPDATE aset_tik SET status_operasional = 'Dipinjam' WHERE kode_bmn = ? AND removed = 0 AND status_operasional = 'Tersedia' LIMIT 1",
       [kodeBmn]
     );
   } else if (statusPinjam === 'Selesai') {
-    const [active] = await pool.query(
-      "SELECT COUNT(*) AS cnt FROM sirkulasi_peminjaman WHERE kode_bmn = ? AND removed = 0 AND jenis_sirkulasi = 'Peminjaman' AND status_pinjam IN ('Dipinjam', 'Terlambat')",
+    await pool.query(
+      "UPDATE aset_tik SET status_operasional = 'Tersedia' WHERE kode_bmn = ? AND removed = 0 AND status_operasional = 'Dipinjam' LIMIT 1",
       [kodeBmn]
     );
-    if (!active[0]?.cnt) {
-      await pool.query(
-        "UPDATE aset_tik SET status_operasional = 'Tersedia' WHERE kode_bmn = ? AND removed = 0 AND status_operasional = 'Dipinjam'",
-        [kodeBmn]
-      );
-    }
+  }
+}
+
+async function syncAsetStatusOnPemeliharaan(pool, kodeBmn, statusVerifikasi, statusQc) {
+  if (!kodeBmn) return;
+  const isSelesai = statusVerifikasi === 'Selesai' || statusQc === 'Lolos QC';
+  if (!isSelesai) {
+    await pool.query(
+      "UPDATE aset_tik SET status_operasional = 'Dalam Servis' WHERE kode_bmn = ? AND removed = 0 AND status_operasional = 'Tersedia' LIMIT 1",
+      [kodeBmn]
+    );
+  } else {
+    await pool.query(
+      "UPDATE aset_tik SET status_operasional = 'Tersedia' WHERE kode_bmn = ? AND removed = 0 AND status_operasional = 'Dalam Servis' LIMIT 1",
+      [kodeBmn]
+    );
   }
 }
 
@@ -381,7 +428,7 @@ async function createEntity(req, res) {
 
     for (const kb of kodeList) {
       const [asetRows] = await pool.query(
-        'SELECT id_aset, nama_perangkat, status_operasional FROM aset_tik WHERE kode_bmn = ? AND removed = 0 LIMIT 1',
+        'SELECT id_aset, nama_perangkat, status_operasional FROM aset_tik WHERE kode_bmn = ? AND removed = 0 ORDER BY (status_operasional = \'Tersedia\') DESC LIMIT 1',
         [kb]
       );
       if (asetRows.length && asetRows[0].status_operasional !== 'Tersedia') {
@@ -443,13 +490,29 @@ async function createEntity(req, res) {
       `Tambah sirkulasi ${body.no_bast} (${kodeList.length} unit)`,
       req
     );
+    let mappedSirk = mapRow(entity, insertedRows[0]);
+    if (mappedSirk?.id_petugas) {
+      const [uRows] = await pool.query('SELECT nama FROM users WHERE id_user = ? LIMIT 1', [mappedSirk.id_petugas]);
+      if (uRows[0]?.nama) mappedSirk.nama_petugas = uRows[0].nama;
+    }
+    if (mappedSirk?.kode_bmn) {
+      const [aRows] = await pool.query('SELECT nama_perangkat FROM aset_tik WHERE kode_bmn = ? AND removed = 0 LIMIT 1', [mappedSirk.kode_bmn]);
+      if (aRows[0]?.nama_perangkat) mappedSirk.nama_perangkat = aRows[0].nama_perangkat;
+    }
     return res.status(200).json({
       success: true,
-      result: mapRow(entity, insertedRows[0]),
+      result: mappedSirk,
       message: `${kodeList.length} unit berhasil dicatat dalam ${body.no_bast}`,
     });
   }
   if (entity === 'pemeliharaan') {
+    if (body.jenis_pemeliharaan === 'Eksternal' && body.total_biaya !== undefined && Number(body.total_biaya) <= 0) {
+      return res.status(400).json({
+        success: false,
+        result: null,
+        message: 'Total biaya servis eksternal harus lebih besar dari 0.',
+      });
+    }
     if (!String(body.no_tiket || '').trim()) {
       body.no_tiket = await generateNextDocNumber(pool, cfg.table, 'no_tiket', `TIK-${year}-`);
     }
@@ -490,9 +553,23 @@ async function createEntity(req, res) {
   if (entity === 'sirkulasi' && rows[0]) {
     await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam, rows[0].jenis_sirkulasi);
   }
+  if (entity === 'pemeliharaan' && rows[0]) {
+    await syncAsetStatusOnPemeliharaan(pool, rows[0].kode_bmn, rows[0].status_verifikasi, rows[0].status_qc);
+  }
 
   await logActivity(req.user?.id_user, `Tambah data ${entity} (#${ins.insertId})`, req);
-  return res.status(200).json({ success: true, result: mapRow(entity, rows[0]), message: 'Data berhasil ditambahkan' });
+  let mappedCreated = mapRow(entity, rows[0]);
+  if ((entity === 'sirkulasi' || entity === 'pemeliharaan') && mappedCreated) {
+    if (mappedCreated.id_petugas) {
+      const [uRows] = await pool.query('SELECT nama FROM users WHERE id_user = ? LIMIT 1', [mappedCreated.id_petugas]);
+      if (uRows[0]?.nama) mappedCreated.nama_petugas = uRows[0].nama;
+    }
+    if (mappedCreated.kode_bmn) {
+      const [aRows] = await pool.query('SELECT nama_perangkat FROM aset_tik WHERE kode_bmn = ? AND removed = 0 LIMIT 1', [mappedCreated.kode_bmn]);
+      if (aRows[0]?.nama_perangkat) mappedCreated.nama_perangkat = aRows[0].nama_perangkat;
+    }
+  }
+  return res.status(200).json({ success: true, result: mappedCreated, message: 'Data berhasil ditambahkan' });
   } catch (err) {
     return handleControllerError(res, err, 'Gagal menyimpan data baru.');
   }
@@ -507,6 +584,9 @@ async function updateEntity(req, res) {
 
   const pool = await getPool();
   const body = { ...req.body };
+  if (entity === 'aset') {
+    delete body.status_operasional;
+  }
   const userRole = req.user?.kode_role || req.user?.role;
   if (entity === 'pemeliharaan' && userRole === 'satker') {
     return res.status(403).json({
@@ -532,6 +612,13 @@ async function updateEntity(req, res) {
     body.kode_bmn = body.kode_bmn[0];
   }
   if (entity === 'pemeliharaan') {
+    if (body.jenis_pemeliharaan === 'Eksternal' && body.total_biaya !== undefined && Number(body.total_biaya) <= 0) {
+      return res.status(400).json({
+        success: false,
+        result: null,
+        message: 'Total biaya servis eksternal harus lebih besar dari 0.',
+      });
+    }
     if (body.jenis_pemeliharaan === 'Internal') {
       body.no_spk = null;
       body.vendor = null;
@@ -558,13 +645,27 @@ async function updateEntity(req, res) {
   if (entity === 'sirkulasi' && rows[0]) {
     await syncAsetStatusOnSirkulasi(pool, rows[0].kode_bmn, rows[0].status_pinjam, rows[0].jenis_sirkulasi);
   }
+  if (entity === 'pemeliharaan' && rows[0]) {
+    await syncAsetStatusOnPemeliharaan(pool, rows[0].kode_bmn, rows[0].status_verifikasi, rows[0].status_qc);
+  }
 
   const logMsg =
     entity === 'sirkulasi' && body.status_pinjam === 'Dipinjam'
       ? `Verifikasi sirkulasi (#${id}) -> Dipinjam`
       : `Ubah data ${entity} (#${id})`;
   await logActivity(req.user?.id_user, logMsg, req);
-  return res.status(200).json({ success: true, result: mapRow(entity, rows[0]), message: 'Data berhasil diperbarui' });
+  let mappedUpdated = mapRow(entity, rows[0]);
+  if ((entity === 'sirkulasi' || entity === 'pemeliharaan') && mappedUpdated) {
+    if (mappedUpdated.id_petugas) {
+      const [uRows] = await pool.query('SELECT nama FROM users WHERE id_user = ? LIMIT 1', [mappedUpdated.id_petugas]);
+      if (uRows[0]?.nama) mappedUpdated.nama_petugas = uRows[0].nama;
+    }
+    if (mappedUpdated.kode_bmn) {
+      const [aRows] = await pool.query('SELECT nama_perangkat FROM aset_tik WHERE kode_bmn = ? AND removed = 0 LIMIT 1', [mappedUpdated.kode_bmn]);
+      if (aRows[0]?.nama_perangkat) mappedUpdated.nama_perangkat = aRows[0].nama_perangkat;
+    }
+  }
+  return res.status(200).json({ success: true, result: mappedUpdated, message: 'Data berhasil diperbarui' });
   } catch (err) {
     return handleControllerError(res, err, 'Gagal memperbarui data.');
   }
@@ -586,6 +687,7 @@ async function deleteEntity(req, res) {
     if (!cfg) return res.status(404).json({ success: false, message: 'Entitas tidak dikenal' });
     const pool = await getPool();
     let deletedSirkulasi = null;
+    let deletedPemeliharaan = null;
     if (entity === 'sirkulasi') {
       const [existing] = await pool.query(
         'SELECT kode_bmn FROM sirkulasi_peminjaman WHERE id_pinjam = ? LIMIT 1',
@@ -593,9 +695,19 @@ async function deleteEntity(req, res) {
       );
       deletedSirkulasi = existing[0] || null;
     }
+    if (entity === 'pemeliharaan') {
+      const [existing] = await pool.query(
+        'SELECT kode_bmn FROM pemeliharaan_aset WHERE id_servis = ? LIMIT 1',
+        [id]
+      );
+      deletedPemeliharaan = existing[0] || null;
+    }
     await pool.query(`UPDATE ${cfg.table} SET removed = 1 WHERE ${cfg.pk} = ?`, [id]);
     if (deletedSirkulasi?.kode_bmn) {
       await syncAsetStatusOnSirkulasi(pool, deletedSirkulasi.kode_bmn, 'Selesai');
+    }
+    if (deletedPemeliharaan?.kode_bmn) {
+      await syncAsetStatusOnPemeliharaan(pool, deletedPemeliharaan.kode_bmn, 'Selesai', 'Lolos QC');
     }
     await logActivity(req.user?.id_user, `Hapus data ${entity} (#${id})`, req);
     return res.status(200).json({ success: true, result: { _id: id }, message: 'Data berhasil dihapus' });

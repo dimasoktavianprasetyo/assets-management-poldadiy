@@ -66,8 +66,8 @@ export default function AsetTikPage() {
     ENTITY_NAME: 'aset',
     fields: dynamicFields,
     searchConfig: {
-      displayLabels: ['kode_bmn', 'nama_perangkat', 'merk_tipe'],
-      searchFields: 'kode_bmn,nama_perangkat,merk_tipe',
+      displayLabels: ['kode_bmn', 'nup', 'nama_perangkat', 'merk_tipe'],
+      searchFields: 'kode_bmn,nup,no_seri,nama_perangkat,merk_tipe',
     },
     deleteModalLabels: ['kode_bmn', 'nama_perangkat'],
   };

@@ -1,9 +1,9 @@
 export const fields = {
-  kode_bmn: { type: 'string', label: 'Kode BMN', required: true },
-  nup: { type: 'string', label: 'NUP', required: true },
-  nama_perangkat: { type: 'string', label: 'Nama Perangkat TIK', required: true },
-  merk_tipe: { type: 'string', label: 'Merk / Tipe', required: true },
-  no_seri: { type: 'string', label: 'No. Seri (Masked)', disableForTable: true },
+  kode_bmn: { type: 'string', label: 'Kode BMN', required: true, placeholder: 'Contoh: 3100102001' },
+  nup: { type: 'string', label: 'NUP', required: true, placeholder: 'Contoh: 1 atau 0001' },
+  nama_perangkat: { type: 'string', label: 'Nama Perangkat TIK', required: true, placeholder: 'Contoh: Laptop Dinas / Radio HT' },
+  merk_tipe: { type: 'string', label: 'Merk / Tipe', required: true, placeholder: 'Contoh: Lenovo ThinkPad T14 / Motorola XIR' },
+  no_seri: { type: 'string', label: 'No. Seri (Masked)', disableForTable: true, placeholder: 'Contoh: SN-XXXX-1234' },
   id_lokasi: {
     type: 'async',
     label: 'Lokasi Ruangan (DIR)',
@@ -13,10 +13,10 @@ export const fields = {
     placeholder: 'Pilih ruangan penempatan...',
     customRender: (val, record) => record?.nama_lokasi || (val ? `DIR #${val}` : '-'),
   },
-  tgl_perolehan: { type: 'date', label: 'Tgl Perolehan', required: true },
-  nilai_perolehan: { type: 'currency', label: 'Nilai Perolehan (Rp)', required: true },
-  masa_manfaat_thn: { type: 'number', label: 'Masa Manfaat (Thn)', required: true },
-  nilai_buku: { type: 'currency', label: 'Nilai Buku Saat Ini (Rp)', disableForForm: true },
+  tgl_perolehan: { type: 'date', label: 'Tgl Perolehan', required: true, placeholder: 'Pilih tanggal perolehan' },
+  nilai_perolehan: { type: 'currency', label: 'Nilai Perolehan (Rp)', required: true, placeholder: 'Contoh: 15000000' },
+  masa_manfaat_thn: { type: 'number', label: 'Masa Manfaat (Thn)', required: true, placeholder: 'Contoh: 4' },
+  nilai_buku: { type: 'currency', label: 'Nilai Buku Saat Ini (Rp)', disableForForm: true, disableForUpdate: true },
   kondisi: {
     type: 'selectWithTranslation',
     label: 'Kondisi BMN',
@@ -33,6 +33,8 @@ export const fields = {
     label: 'Status Operasional',
     required: true,
     defaultValue: 'Tersedia',
+    disableForForm: true,
+    disableForUpdate: true,
     options: [
       { value: 'Tersedia', label: 'Tersedia', color: '#0958d9' },
       { value: 'Dipinjam', label: 'Dipinjam', color: '#d48806' },

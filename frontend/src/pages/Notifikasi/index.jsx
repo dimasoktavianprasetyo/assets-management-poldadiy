@@ -12,6 +12,7 @@ export default function NotifikasiPage() {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState([]);
   const [kategoriFilter, setKategoriFilter] = useState('ALL');
+  const [subFilter, setSubFilter] = useState('ALL');
   const [rangeFilter, setRangeFilter] = useState('all');
 
   const loadNotifications = async () => {
@@ -31,6 +32,25 @@ export default function NotifikasiPage() {
   }, []);
 
   const categories = Array.from(new Set(items.map((i) => i.kategori).filter(Boolean)));
+  const subCategories =
+    kategoriFilter === 'ALL'
+      ? []
+      : Array.from(
+          new Set(
+            items
+              .filter((i) => i.kategori === kategoriFilter)
+              .flatMap((i) => {
+                const tags = [];
+                if (i.tag) tags.push(i.tag);
+                if (String(i.kategori).toLowerCase().includes('sirkulasi')) {
+                  if (String(i.title || '').toLowerCase().includes('mutasi')) tags.push('Mutasi');
+                  else if (String(i.title || '').toLowerCase().includes('pinjam')) tags.push('Peminjaman');
+                }
+                return tags;
+              })
+              .filter(Boolean)
+          )
+        );
   const todayStart = dayjs().startOf('day').valueOf();
   const yesterdayStart = dayjs().subtract(1, 'day').startOf('day').valueOf();
   const threeDaysStart = dayjs().subtract(3, 'day').startOf('day').valueOf();
@@ -39,6 +59,11 @@ export default function NotifikasiPage() {
 
   const filteredItems = items.filter((i) => {
     if (kategoriFilter !== 'ALL' && i.kategori !== kategoriFilter) return false;
+    if (kategoriFilter !== 'ALL' && subFilter !== 'ALL') {
+      const matchTag = i.tag === subFilter;
+      const matchTitle = String(i.title || '').toLowerCase().includes(subFilter.toLowerCase());
+      if (!matchTag && !matchTitle) return false;
+    }
     const ts = Number(i.ts || 0);
     if (rangeFilter === 'today') return ts >= todayStart;
     if (rangeFilter === 'yesterday') return ts >= yesterdayStart && ts < todayStart;
@@ -122,13 +147,27 @@ export default function NotifikasiPage() {
             />
             <Select
               value={kategoriFilter}
-              onChange={setKategoriFilter}
+              onChange={(val) => {
+                setKategoriFilter(val);
+                setSubFilter('ALL');
+              }}
               style={{ minWidth: 190 }}
               options={[
                 { value: 'ALL', label: 'Semua Kategori' },
                 ...categories.map((c) => ({ value: c, label: c })),
               ]}
             />
+            {kategoriFilter !== 'ALL' && subCategories.length > 0 && (
+              <Select
+                value={subFilter}
+                onChange={setSubFilter}
+                style={{ minWidth: 190 }}
+                options={[
+                  { value: 'ALL', label: `Semua ${kategoriFilter}` },
+                  ...subCategories.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            )}
             <Button icon={<SyncOutlined />} onClick={loadNotifications} loading={loading}>
               Refresh
             </Button>

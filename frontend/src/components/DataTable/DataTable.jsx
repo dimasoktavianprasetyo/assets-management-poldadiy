@@ -297,12 +297,28 @@ export default function DataTable({ config, extra = [] }) {
     Object.values(activeFilters).some((v) => v !== undefined && v !== null && v !== '');
 
   useEffect(() => {
-    setSearchQuery('');
+    const initialSearch = new URLSearchParams(window.location.search).get('search') || '';
+    setSearchQuery(initialSearch);
     setActiveFilters({});
     setSortOrder('newest');
     setDynamicOptions({});
-    dispatch(crud.list({ entity }));
-  }, [entity]);
+    if (initialSearch) {
+      dispatch(
+        crud.list({
+          entity,
+          options: {
+            page: 1,
+            items: 10,
+            sort: 'newest',
+            q: initialSearch,
+            fields: searchConfig?.searchFields || '',
+          },
+        })
+      );
+    } else {
+      dispatch(crud.list({ entity }));
+    }
+  }, [entity, window.location.search]);
 
   return (
     <>

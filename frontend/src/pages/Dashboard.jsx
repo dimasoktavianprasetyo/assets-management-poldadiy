@@ -155,7 +155,21 @@ export default function Dashboard() {
   const nowrapCell = () => ({ style: { whiteSpace: 'nowrap' } });
   const columns = [
     { title: 'Kode BMN', dataIndex: 'kode_bmn', key: 'kode_bmn', onCell: nowrapCell },
-    { title: 'Perangkat TIK', dataIndex: 'perangkat', key: 'perangkat', onCell: nowrapCell },
+    { title: 'NUP', dataIndex: 'nup', key: 'nup', onCell: nowrapCell },
+    {
+      title: 'Perangkat TIK',
+      dataIndex: 'perangkat',
+      key: 'perangkat',
+      onCell: nowrapCell,
+      render: (text, record) => (
+        <a
+          onClick={() => navigate(`/aset-tik?search=${encodeURIComponent(record?.kode_bmn && record?.nup ? `${record.kode_bmn}-${record.nup}` : record?.kode_bmn || text || '')}`)}
+          style={{ fontWeight: 600, color: '#0f172a', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          {text}
+        </a>
+      ),
+    },
     { title: 'Nilai Buku (Rp)', dataIndex: 'nilai_buku', key: 'nilai_buku', onCell: nowrapCell, render: (v) => formatRupiah(v) },
     { title: 'Akumulasi Servis (Rp)', dataIndex: 'biaya_servis', key: 'biaya_servis', onCell: nowrapCell, render: (v) => formatRupiah(v) },
     {

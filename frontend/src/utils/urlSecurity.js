@@ -27,10 +27,29 @@ export function useSecureNavigate() {
   const currentAdmin = useSelector(selectCurrentAdmin);
 
   return async (path, options) => {
-    const cleanPath = String(path || '/').split('?')[0];
+    const [cleanPath, queryStr] = String(path || '/').split('?');
     const secret = currentAdmin?.sessionKey || currentAdmin?.token;
-    const hash = await computeRouteHash(secret, cleanPath);
-    navigate(`${cleanPath}?k=${hash}`, options);
+    const hash = await computeRouteHash(secret, cleanPath || '/');
+    const params = new URLSearchParams(queryStr || '');
+    params.set('k', hash);
+    navigate(`${cleanPath || '/'}?${params.toString()}`, options);
   };
+}
+
+export async function goToSecureAsset(searchValue) {
+  let secret = '';
+  try {
+    const raw = window.localStorage.getItem('auth');
+    const parsed = raw ? JSON.parse(raw) : null;
+    const current = parsed?.current || parsed;
+    secret = current?.sessionKey || current?.token || '';
+  } catch {
+    secret = '';
+  }
+  const hash = await computeRouteHash(secret, '/aset-tik');
+  const params = new URLSearchParams();
+  if (searchValue) params.set('search', String(searchValue));
+  params.set('k', hash);
+  window.location.assign(`/aset-tik?${params.toString()}`);
 }
 
